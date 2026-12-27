@@ -16,8 +16,43 @@
 
 
 #include "documentMap.h"
-#include "ScintillaEditView.h"
 
+#include <windows.h>
+
+#include <vector>
+
+#include <Scintilla.h>
+
+#include "Buffer.h"
+#include "DockingDlgInterface.h"
+#include "Notepad_plus_msgs.h"
+#include "NppConstants.h"
+#include "NppDarkMode.h"
+#include "Parameters.h"
+#include "ScintillaEditView.h"
+#include "dockingResource.h"
+#include "documentMap_rc.h"
+#include "dpiManagerV2.h"
+#include "menuCmdID.h"
+#include "resource.h"
+
+#define DOCUMENTMAP_SCROLL        (WM_USER + 4) // DM_SETDEFID uses WM_USER + 1
+#define DOCUMENTMAP_MOUSECLICKED  (WM_USER + 5) // DM_REPOSITION uses WM_USER + 2
+
+static constexpr bool moveDown = true;
+static constexpr bool moveUp = false;
+
+void DocumentMap::onDpiChanged([[maybe_unused]] UINT prevDpi)
+{
+	if (_pMapView != nullptr && _ppEditView != nullptr && _vzDlg.isCreated())
+	{
+		_displayZoom = -1;
+		_displayWidth = 0;
+		::SendMessage(_pMapView->getHSelf(), WM_DPICHANGED_AFTERPARENT, 0, 0);
+		doMove();
+		reloadMap();
+	}
+}
 
 void DocumentMap::reloadMap()
 {
@@ -38,8 +73,13 @@ void DocumentMap::reloadMap()
 		(*_ppEditView)->getCurrentFoldStates(lineStateVector);
 		_pMapView->syncFoldStateWith(lineStateVector);
 
-		// Wrapping
-		if ((*_ppEditView)->isWrap() && needToRecomputeWith())
+		// Wrapping (each document has its own word wrap)
+		if ((*_ppEditView)->isWrap() != _pMapView->isWrap())
+		{
+			initWrapMap();
+			wrapMap();
+		}
+		else if ((*_ppEditView)->isWrap() && needToRecomputeWith())
 		{
 			wrapMap();
 		}
@@ -97,7 +137,7 @@ void DocumentMap::initWrapMap()
 {
 	if (_pMapView && _ppEditView)
 	{
-		RECT rect;
+		RECT rect{};
 		getClientRect(rect);
 		::MoveWindow(_pMapView->getHSelf(), 0, 0, rect.right - rect.left, rect.bottom-rect.top, TRUE);
 		_pMapView->wrap(false);
@@ -152,13 +192,14 @@ sprintf(dchar, "%f", ddd);
 		// 19     => 11.5
 		// 20     => 12
 */
-double zoomRatio[] = {1, 1, 1, 1, 1.5, 2, 2.5, 2.5, 3.5, 3.5,\
-4, 4.5, 5, 5, 5.5, 6, 6.5, 7, 7, 7.5, 8, 8.5, 8.5, 9.5, 9.5, 10, 10.5, 11, 11, 11.5, 12};
+
+static constexpr double zoomRatio[]{ 1, 1, 1, 1, 1.5, 2, 2.5, 2.5, 3.5, 3.5,
+4, 4.5, 5, 5, 5.5, 6, 6.5, 7, 7, 7.5, 8, 8.5, 8.5, 9.5, 9.5, 10, 10.5, 11, 11, 11.5, 12 };
 
 void DocumentMap::wrapMap(const ScintillaEditView *editView)
 {
 	const ScintillaEditView *pEditView = editView ? editView : *_ppEditView;
-	RECT rect;
+	RECT rect{};
 	getClientRect(rect);
 	if (pEditView->isWrap())
 	{
@@ -167,13 +208,22 @@ void DocumentMap::wrapMap(const ScintillaEditView *editView)
 
 		// update the wrap needed data
 		_displayWidth = editZoneWidth;
-		_displayZoom = static_cast<int32_t>(pEditView->execute(SCI_GETZOOM));
+		_displayZoom = pEditView->execute(SCI_GETZOOM);
 		double zr = zoomRatio[_displayZoom + 10];
 
 		// compute doc map width: dzw/ezw = 1/zoomRatio
 		double docMapWidth = editZoneWidth / zr;
 
-		::MoveWindow(_pMapView->getHSelf(), 0, 0, int(docMapWidth), rect.bottom-rect.top, TRUE);
+		// since docMapWidth is double, scale it directly, do not use DPIManagerV2::scale -> ::MulDiv,
+		// it also depends on pEditView witdth, so its dpi is used
+		const UINT dpi = _dpiManager.getDpi();
+		const UINT dpiEdit = DPIManagerV2::getDpiForWindow(pEditView->getHSelf());
+		if (dpi != dpiEdit)
+		{
+			docMapWidth = (docMapWidth * dpi) / static_cast<double>(dpiEdit);
+		}
+
+		::MoveWindow(_pMapView->getHSelf(), 0, 0, static_cast<int>(docMapWidth), rect.bottom-rect.top, TRUE);
 		_pMapView->wrap(true);
 
 		// sync wrapping indent mode
@@ -183,8 +233,8 @@ void DocumentMap::wrapMap(const ScintillaEditView *editView)
 
 		if (svp._paddingLeft || svp._paddingRight)
 		{
-			int paddingMapLeft = static_cast<int>(svp._paddingLeft / (editZoneWidth / docMapWidth));
-			int paddingMapRight = static_cast<int>(svp._paddingRight / (editZoneWidth / docMapWidth));
+			intptr_t paddingMapLeft = static_cast<intptr_t>(svp._paddingLeft / (editZoneWidth / docMapWidth));
+			intptr_t paddingMapRight = static_cast<intptr_t>(svp._paddingRight / (editZoneWidth / docMapWidth));
 			_pMapView->execute(SCI_SETMARGINLEFT, 0, paddingMapLeft);
 			_pMapView->execute(SCI_SETMARGINRIGHT, 0, paddingMapRight);
 		}
@@ -228,7 +278,7 @@ void DocumentMap::scrollMap()
 		//
 		// Mark view zone in map
 		//
-		_vzDlg.drawZone(static_cast<int32_t>(higherY), static_cast<int32_t>(lowerY));
+		_vzDlg.drawZone(static_cast<long>(higherY), static_cast<long>(lowerY));
 	}
 }
 
@@ -270,7 +320,7 @@ void DocumentMap::scrollMapWith(const MapPosition & mapPos)
 		}
 		else
 		{
-			higherY = _pMapView->execute(SCI_POINTYFROMPOSITION, 0, static_cast<int32_t>(mapPos._higherPos));
+			higherY = _pMapView->execute(SCI_POINTYFROMPOSITION, 0, mapPos._higherPos);
 			auto lineHeight = _pMapView->execute(SCI_TEXTHEIGHT, mapPos._firstVisibleDocLine);
 			lowerY = mapPos._nbLine * lineHeight + higherY;
 		}
@@ -278,7 +328,7 @@ void DocumentMap::scrollMapWith(const MapPosition & mapPos)
 		//
 		// Mark view zone in map
 		//
-		_vzDlg.drawZone(static_cast<int32_t>(higherY), static_cast<int32_t>(lowerY));
+		_vzDlg.drawZone(static_cast<long>(higherY), static_cast<long>(lowerY));
 	}
 }
 
@@ -293,7 +343,7 @@ void DocumentMap::doMove()
 
 void DocumentMap::fold(size_t line, bool foldOrNot)
 {
-	_pMapView->fold(line, foldOrNot);
+	_pMapView->fold(line, foldOrNot, false);
 }
 
 void DocumentMap::foldAll(bool mode)
@@ -312,12 +362,13 @@ void DocumentMap::scrollMap(bool direction, moveMode whichMode)
 	scrollMap();
 }
 
-void DocumentMap::redraw(bool) const
+void DocumentMap::redraw([[maybe_unused]] bool forceUpdate) const
 {
 	_pMapView->execute(SCI_COLOURISE, 0, -1);
+	DockingDlgInterface::redraw(true);
 }
 
-INT_PTR CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
+intptr_t CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
     {
@@ -328,15 +379,16 @@ INT_PTR CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 			_pMapView->execute(SCI_SETZOOM, static_cast<WPARAM>(-10), 0);
 			_pMapView->execute(SCI_SETVSCROLLBAR, FALSE, 0);
 			_pMapView->execute(SCI_SETHSCROLLBAR, FALSE, 0);
+			_pMapView->execute(SCI_SETMODEVENTMASK, MODEVENTMASK_OFF); // Turn off the modification event
 
 			_pMapView->showIndentGuideLine(false);
 			_pMapView->display();
 			
 			reloadMap();
 
-			_vzDlg.init(::GetModuleHandle(NULL), _hSelf);
+			_vzDlg.init(_hInst, _hSelf);
 			_vzDlg.doDialog();
-			(NppParameters::getInstance()).SetTransparent(_vzDlg.getHSelf(), 50); // 0 <= transparancy < 256
+			NppParameters::setTransparent(_vzDlg.getHSelf(), 50); // 0 <= transparancy < 256
 			BringWindowToTop (_vzDlg.getHSelf());
 
 			setSyntaxHiliting();
@@ -345,7 +397,9 @@ INT_PTR CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 			_pMapView->showMargin(1, false);
 			_pMapView->showMargin(2, false);
 			_pMapView->showMargin(3, false);
-			
+
+			NppDarkMode::setBorder(_hwndScintilla);
+
             return TRUE;
         }
 
@@ -369,7 +423,7 @@ INT_PTR CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 
 		case WM_NOTIFY:
 		{
-			switch (((LPNMHDR)lParam)->code)
+			switch (reinterpret_cast<LPNMHDR>(lParam)->code)
 			{
 				case DMN_CLOSE:
 				{
@@ -421,9 +475,9 @@ INT_PTR CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 		{
 			int newPosY = HIWORD(lParam);
 			int currentCenterPosY = _vzDlg.getCurrentCenterPosY();
-			int pixelPerLine = static_cast<int32_t>(_pMapView->execute(SCI_TEXTHEIGHT, 0));
-			int jumpDistance = newPosY - currentCenterPosY;
-			int nbLine2jump = jumpDistance/pixelPerLine;
+			intptr_t pixelPerLine = _pMapView->execute(SCI_TEXTHEIGHT, 0);
+			intptr_t jumpDistance = newPosY - currentCenterPosY;
+			intptr_t nbLine2jump = jumpDistance/pixelPerLine;
 			(*_ppEditView)->execute(SCI_LINESCROLL, 0, nbLine2jump);
 
 			scrollMap();
@@ -432,32 +486,53 @@ INT_PTR CALLBACK DocumentMap::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 
 		case DOCUMENTMAP_MOUSEWHEEL:
 		{
-			(*_ppEditView)->mouseWheel(wParam, lParam);
+			::SendMessage((*_ppEditView)->getHSelf(), DOCUMENTMAP_MOUSEWHEEL, wParam, lParam);
+			return TRUE;
 		}
-		return TRUE;
 
-        default :
-            return DockingDlgInterface::run_dlgProc(message, wParam, lParam);
-    }
+		default:
+			break;
+	}
 	return DockingDlgInterface::run_dlgProc(message, wParam, lParam);
 }
 
-void ViewZoneDlg::drawPreviewZone(DRAWITEMSTRUCT *pdis)
+COLORREF ViewZoneDlg::_focus = RGB(0xFF, 0x80, 0x00);
+COLORREF ViewZoneDlg::_frost = RGB(0xFF, 0xFF, 0xFF);
+
+void ViewZoneDlg::setColour(COLORREF colour2Set, ViewZoneColorIndex i)
+{
+	switch (i)
+	{
+		case ViewZoneColorIndex::focus:
+		{
+			_focus = colour2Set;
+			break;
+		}
+
+		case ViewZoneColorIndex::frost:
+		{
+			_frost = colour2Set;
+			break;
+		}
+
+		default:
+			return;
+	}
+}
+
+void ViewZoneDlg::drawPreviewZone(DRAWITEMSTRUCT* pdis) const
 {
 	RECT rc = pdis->rcItem;
-	
-	const COLORREF orange = RGB(0xFF, 0x80, 0x00);
-	const COLORREF white = RGB(0xFF, 0xFF, 0xFF);
-	HBRUSH hbrushFg = CreateSolidBrush(orange);
-	HBRUSH hbrushBg = CreateSolidBrush(white);					
-	FillRect(pdis->hDC, &rc, hbrushBg);
+
+	const auto oldClr = ::SetDCBrushColor(pdis->hDC, ViewZoneDlg::_frost);
+	::FillRect(pdis->hDC, &rc, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
 
 	rc.top = _higherY;
 	rc.bottom = _lowerY;
-	FillRect(pdis->hDC, &rc, hbrushFg);
+	::SetDCBrushColor(pdis->hDC, ViewZoneDlg::_focus);
+	::FillRect(pdis->hDC, &rc, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
 	
-	DeleteObject(hbrushFg);
-	DeleteObject(hbrushBg);
+	::SetDCBrushColor(pdis->hDC, oldClr);
 }
 
 void ViewZoneDlg::doDialog()
@@ -468,19 +543,18 @@ void ViewZoneDlg::doDialog()
 		create(win10 ? IDD_VIEWZONE : IDD_VIEWZONE_CLASSIC);
 	}
 	display();
-};
+}
 
-INT_PTR CALLBACK ViewZoneDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
+intptr_t CALLBACK ViewZoneDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
-	switch (message) 
+	switch (message)
 	{
-        case WM_INITDIALOG :
+		case WM_INITDIALOG:
 		{
 			_viewZoneCanvas = ::GetDlgItem(_hSelf, IDC_VIEWZONECANVAS);
-			if (NULL != _viewZoneCanvas)
+			if (_viewZoneCanvas != nullptr)
 			{
-				::SetWindowLongPtr(_viewZoneCanvas, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-				_canvasDefaultProc = reinterpret_cast<WNDPROC>(::SetWindowLongPtr(_viewZoneCanvas, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(canvasStaticProc)));
+				::SetWindowSubclass(_viewZoneCanvas, ViewZoneDlg::CanvasProc, static_cast<UINT_PTR>(SubclassID::first), 0);
 				return TRUE;
 			}
 			break;
@@ -499,9 +573,9 @@ INT_PTR CALLBACK ViewZoneDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 			break;
 		}
 
-		case WM_DRAWITEM :
+		case WM_DRAWITEM:
 		{
-			drawPreviewZone((DRAWITEMSTRUCT *)lParam);
+			drawPreviewZone(reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
 			return TRUE;
 		}
 
@@ -518,7 +592,7 @@ INT_PTR CALLBACK ViewZoneDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 
 		case WM_MOUSEWHEEL :
 		{
-			//Have to perform the scroll first, because the first/last line do not get updated untill after the scroll has been parsed
+			//Have to perform the scroll first, because the first/last line do not get updated until after the scroll has been parsed
 			::SendMessage(_hParent, DOCUMENTMAP_MOUSEWHEEL, wParam, lParam);
 			return TRUE;
 		}
@@ -531,55 +605,60 @@ INT_PTR CALLBACK ViewZoneDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lP
 	return FALSE;
 }
 
-LRESULT CALLBACK ViewZoneDlg::canvasStaticProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
+LRESULT CALLBACK ViewZoneDlg::CanvasProc(
+	HWND hWnd,
+	UINT uMsg,
+	WPARAM wParam,
+	LPARAM lParam,
+	UINT_PTR uIdSubclass,
+	[[maybe_unused]] DWORD_PTR dwRefData
+)
 {
-	ViewZoneDlg *pViewZoneDlg = reinterpret_cast<ViewZoneDlg *>(::GetWindowLongPtr(hwnd, GWLP_USERDATA));
-	if (!pViewZoneDlg)
-		return FALSE;
-	return pViewZoneDlg->canvas_runProc(hwnd, message, wParam, lParam);
-}
-
-LRESULT CALLBACK ViewZoneDlg::canvas_runProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
-{
-	switch (message)
-    {
-		case WM_DESTROY:
+	switch (uMsg)
+	{
+		case WM_NCDESTROY:
 		{
-			//::MessageBoxA(NULL,"Destroy","",MB_OK);
+			::RemoveWindowSubclass(hWnd, ViewZoneDlg::CanvasProc, uIdSubclass);
+			break;
 		}
-		return TRUE;
 
 		case WM_KEYDOWN:
-			if (wParam == VK_UP)
+		{
+			HWND hParent = ::GetParent(::GetParent(hWnd));
+			switch (wParam)
 			{
-				::SendMessage(_hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveUp), 0);
-			}
-			if (wParam == VK_DOWN)
-			{
-				::SendMessage(_hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveDown), 0);
-			}
-			if (wParam == VK_PRIOR)
-			{
-				::SendMessage(_hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveUp), 1);
-			}
-			if (wParam == VK_NEXT)
-			{
-				::SendMessage(_hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveDown), 1);
+				case VK_UP:
+				{
+					::SendMessage(hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveUp), 0);
+					break;
+				}
+
+				case VK_DOWN:
+				{
+					::SendMessage(hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveDown), 0);
+					break;
+				}
+
+				case VK_PRIOR:
+				{
+					::SendMessage(hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveUp), 1);
+					break;
+				}
+
+				case VK_NEXT:
+				{
+					::SendMessage(hParent, DOCUMENTMAP_SCROLL, static_cast<WPARAM>(moveDown), 1);
+					break;
+				}
+
+				default:
+					break;
 			}
 			break;
-
-        case WM_SIZE:
-        {
-            break;
-        }
-
-		case WM_NOTIFY:
-		{
 		}
-		return TRUE;
 
-        default :
-            return _canvasDefaultProc(hwnd, message, wParam, lParam);
-    }
-	return _canvasDefaultProc(hwnd, message, wParam, lParam);
+		 default:
+			break;
+	}
+	return ::DefSubclassProc(hWnd, uMsg, wParam, lParam);
 }

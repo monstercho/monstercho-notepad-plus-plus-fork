@@ -13,19 +13,25 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-#include <iostream>
-#include <stdexcept>
-#include <windows.h>
+
+
 #include "Splitter.h"
+
+#include <windows.h>
+
+#include <stdexcept>
+
 #include "NppDarkMode.h"
+#include "Window.h"
+#include "dpiManagerV2.h"
+
 
 bool Splitter::_isHorizontalRegistered = false;
 bool Splitter::_isVerticalRegistered = false;
 bool Splitter::_isHorizontalFixedRegistered = false;
 bool Splitter::_isVerticalFixedRegistered = false;
 
-
-#define SPLITTER_SIZE 8
+static constexpr int HEIGHT_MINIMAL = 15;
 
 void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSplitRatio, DWORD dwFlags)
 {
@@ -38,10 +44,9 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 	Window::init(hInst, hPere);
 	_splitterSize = splitterSize;
 
-	WNDCLASSEX wcex;
+	WNDCLASSEX wcex{};
 	DWORD dwExStyle = 0L;
 	DWORD dwStyle   = WS_CHILD | WS_VISIBLE;
-
 
 	_hParent = hPere;
 	_dwFlags = dwFlags;
@@ -55,7 +60,7 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 	{
 		if (iSplitRatio >= 100)
 		{
-			//cant be 100 % or more
+			//can't be 100 % or more
 			throw std::runtime_error("Splitter::init : Parameter iSplitRatio shoulds be 0 < ratio < 100");
 		}
 	}
@@ -64,17 +69,17 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 
 	wcex.cbSize			= sizeof(WNDCLASSEX);
 	wcex.style			= CS_HREDRAW | CS_VREDRAW;
-	wcex.lpfnWndProc	= (WNDPROC)staticWndProc;
+	wcex.lpfnWndProc	= staticWndProc;
 	wcex.cbClsExtra		= 0;
 	wcex.cbWndExtra		= 0;
 	wcex.hInstance		= _hInst;
-	wcex.hIcon			= NULL;
+	wcex.hIcon			= nullptr;
 
 	::GetClientRect(_hParent, &_rect);
 
 	if (_dwFlags & SV_HORIZONTAL) //Horizontal spliter
 	{
-		_rect.top  = (LONG)((_rect.bottom * _splitPercent)/100) - _splitterSize / 2;
+		_rect.top = static_cast<LONG>((_rect.bottom * _splitPercent) / 100) - _splitterSize / 2;
 		// y axis determined by the split% of the parent windows height
 
 		_rect.left = 0;
@@ -89,7 +94,7 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 	{
 		// y axis is 0 always
 
-		_rect.left = (LONG)((_rect.right * _splitPercent)/100) - _splitterSize / 2;
+		_rect.left = static_cast<LONG>((_rect.right * _splitPercent) / 100) - _splitterSize / 2;
 		// x axis determined by split% of the parent windows width.
 
 		_rect.right = _splitterSize;
@@ -111,10 +116,10 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 	{
 		wcex.hCursor		= ::LoadCursor(NULL, IDC_ARROW);
 		// if fixed spliter then choose default cursor type.
-        if (_dwFlags & SV_HORIZONTAL)
-		    wcex.lpszClassName	= TEXT("fxdnsspliter");
-        else
-            wcex.lpszClassName	= TEXT("fxdwespliter");
+		if (_dwFlags & SV_HORIZONTAL)
+			wcex.lpszClassName	= L"fxdnsspliter";
+		else
+			wcex.lpszClassName	= L"fxdwespliter";
 	}
 	else
 	{
@@ -122,19 +127,19 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 		{
 			//double sided arrow pointing north-south as cursor
 			wcex.hCursor		= ::LoadCursor(NULL,IDC_SIZENS);
-			wcex.lpszClassName	= TEXT("nsspliter");
+			wcex.lpszClassName	= L"nsspliter";
 		}
 		else
 		{
 			// double sided arrow pointing east-west as cursor
 			wcex.hCursor		= ::LoadCursor(NULL,IDC_SIZEWE);
-			wcex.lpszClassName	= TEXT("wespliter");
+			wcex.lpszClassName	= L"wespliter";
 		}
 	}
 
-	wcex.hbrBackground	= (HBRUSH)(COLOR_3DFACE+1);
-	wcex.lpszMenuName	= NULL;
-	wcex.hIconSm		= NULL;
+	wcex.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_3DFACE + 1);
+	wcex.lpszMenuName = nullptr;
+	wcex.hIconSm = nullptr;
 
 	if ((_dwFlags & SV_HORIZONTAL)&&(!_isHorizontalRegistered))
 	{
@@ -146,19 +151,19 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 		RegisterClassEx(&wcex);
 		_isVerticalRegistered = true;
 	}
-    else if ((_dwFlags & SV_HORIZONTAL)&&(!_isHorizontalFixedRegistered))
-    {
-        RegisterClassEx(&wcex);
-        _isHorizontalFixedRegistered = true;
-    }
-    else if (isVertical()&&(!_isVerticalFixedRegistered))
-    {
-        RegisterClassEx(&wcex);
-        _isVerticalFixedRegistered = true;
-    }
+	else if ((_dwFlags & SV_HORIZONTAL)&&(!_isHorizontalFixedRegistered))
+	{
+		RegisterClassEx(&wcex);
+		_isHorizontalFixedRegistered = true;
+	}
+	else if (isVertical()&&(!_isVerticalFixedRegistered))
+	{
+		RegisterClassEx(&wcex);
+		_isVerticalFixedRegistered = true;
+	}
 
 	_hSelf = CreateWindowEx(dwExStyle, wcex.lpszClassName,
-		TEXT(""),
+		L"",
 		dwStyle,
 		_rect.left, _rect.top, _rect.right, _rect.bottom,
 		_hParent, NULL, _hInst, this);
@@ -166,7 +171,7 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 	if (!_hSelf)
 		throw std::runtime_error("Splitter::init : CreateWindowEx() function return null");
 
-	RECT rc;
+	RECT rc{};
 	getClientRect(rc);
 	//::GetClientRect(_hParent,&rc);
 
@@ -191,19 +196,20 @@ void Splitter::init( HINSTANCE hInst, HWND hPere, int splitterSize, double iSpli
 void Splitter::destroy()
 {
 	::DestroyWindow(_hSelf);
+	_hSelf = nullptr;
 }
 
 
 int Splitter::getClickZone(WH which)
 {
-	// determinated by (_dwFlags & SV_VERTICAL) && _splitterSize
+	// determined by (_dwFlags & SV_VERTICAL) && _splitterSize
 	if (_splitterSize <= 8)
 	{
 		return isVertical()
-			? (which == WH::width ? _splitterSize  : HIEGHT_MINIMAL)
-			: (which == WH::width ? HIEGHT_MINIMAL : _splitterSize);
+			? (which == WH::width ? _splitterSize  : HEIGHT_MINIMAL)
+			: (which == WH::width ? HEIGHT_MINIMAL : _splitterSize);
 	}
-	else // (_spiltterSize > 8)
+	else // (_splitterSize > 8)
 	{
 		return isVertical()
 			? ((which == WH::width) ? 8  : 15)
@@ -218,14 +224,14 @@ LRESULT CALLBACK Splitter::staticWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 	{
 		case WM_NCCREATE:
 		{
-			Splitter * pSplitter = reinterpret_cast<Splitter *>(reinterpret_cast<LPCREATESTRUCT>(lParam)->lpCreateParams);
+			Splitter * pSplitter = static_cast<Splitter *>(reinterpret_cast<LPCREATESTRUCT>(lParam)->lpCreateParams);
 			pSplitter->_hSelf = hWnd;
 			::SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pSplitter));
 			return TRUE;
 		}
 		default:
 		{
-			Splitter * pSplitter = (Splitter *)::GetWindowLongPtr(hWnd, GWLP_USERDATA);
+			auto* pSplitter = reinterpret_cast<Splitter*>(::GetWindowLongPtr(hWnd, GWLP_USERDATA));
 			if (!pSplitter)
 				return ::DefWindowProc(hWnd, uMsg, wParam, lParam);
 
@@ -241,20 +247,20 @@ LRESULT CALLBACK Splitter::spliterWndProc(UINT uMsg, WPARAM wParam, LPARAM lPara
 	{
 		case WM_LBUTTONDOWN:
 		{
-			POINT p;
+			POINT p{};
 			p.x = LOWORD(lParam);
 			p.y = HIWORD(lParam);
 
 			if ((isInLeftTopZone(p))&&(wParam == MK_LBUTTON))
 			{
 				gotoTopLeft();
-				return TRUE;
+				return 0;
 			}
 
 			if ((isInRightBottomZone(p))&&(wParam == MK_LBUTTON))
 			{
 				gotoRightBottom();
-				return TRUE;
+				return 0;
 			}
 
 			if (!_isFixed)
@@ -270,12 +276,12 @@ LRESULT CALLBACK Splitter::spliterWndProc(UINT uMsg, WPARAM wParam, LPARAM lPara
 		case WM_RBUTTONDOWN:
 		{
 			::SendMessage(_hParent, WM_DOPOPUPMENU, wParam, lParam);
-			return TRUE;
+			return 0;
 		}
 
 		case WM_MOUSEMOVE:
 		{
-			POINT p;
+			POINT p{};
 			p.x = LOWORD(lParam);
 			p.y = HIWORD(lParam);
 
@@ -283,7 +289,7 @@ LRESULT CALLBACK Splitter::spliterWndProc(UINT uMsg, WPARAM wParam, LPARAM lPara
 			{
 				//::SetCursor(::LoadCursor(_hInst, MAKEINTRESOURCE(IDC_UP_ARROW)));
 				::SetCursor(::LoadCursor(NULL, IDC_HAND));
-				return TRUE;
+				return 0;
 			}
 
 			if ((!_isFixed) && (wParam == MK_LBUTTON) && _isLeftButtonDown)
@@ -346,20 +352,20 @@ LRESULT CALLBACK Splitter::spliterWndProc(UINT uMsg, WPARAM wParam, LPARAM lPara
 
 		case WM_LBUTTONDBLCLK:
 		{
-			RECT r;
-			::GetClientRect(_hParent, &r);
+			RECT rc{};
+			::GetClientRect(_hParent, &rc);
 
-			if (_dwFlags & SV_HORIZONTAL) 
+			if (_dwFlags & SV_HORIZONTAL)
 			{
-				_rect.top = (r.bottom - _splitterSize) / 2;
+				_rect.top = (rc.bottom - _splitterSize) / 2;
 			}
 			else
 			{
-				_rect.left = (r.right - _splitterSize) / 2;
+				_rect.left = (rc.right - _splitterSize) / 2;
 			}
 
 			_splitPercent = 50;
-			
+
 			::SendMessage(_hParent, WM_RESIZE_CONTAINER, _rect.left, _rect.top);
 			::MoveWindow(_hSelf, _rect.left, _rect.top, _rect.right, _rect.bottom, FALSE);
 			redraw();
@@ -395,12 +401,10 @@ LRESULT CALLBACK Splitter::spliterWndProc(UINT uMsg, WPARAM wParam, LPARAM lPara
 				break;
 			}
 
-			RECT rc = { 0 };
+			RECT rc{};
 			getClientRect(rc);
-
-			FillRect((HDC)wParam, &rc, NppDarkMode::getSofterBackgroundBrush());
-			
-			return 1;
+			::FillRect(reinterpret_cast<HDC>(wParam), &rc, NppDarkMode::getDlgBackgroundBrush());
+			return TRUE;
 		}
 
 		case WM_PAINT:
@@ -414,15 +418,17 @@ LRESULT CALLBACK Splitter::spliterWndProc(UINT uMsg, WPARAM wParam, LPARAM lPara
 			destroy();
 			return 0;
 		}
-	}
 
+		default:
+			break;
+	}
 	return ::DefWindowProc(_hSelf, uMsg, wParam, lParam);
 }
 
 
 void Splitter::resizeSpliter(RECT *pRect)
 {
-	RECT rect;
+	RECT rect{};
 
 	if (pRect)
 		rect = *pRect;
@@ -437,7 +443,7 @@ void Splitter::resizeSpliter(RECT *pRect)
 
 		//if resizeing should be done proportionately.
 		if (_dwFlags & SV_RESIZEWTHPERCNT)
-			_rect.top  = (LONG)((rect.bottom * _splitPercent)/100) - _splitterSize / 2;
+			_rect.top  = static_cast<LONG>((rect.bottom * _splitPercent)/100) - _splitterSize / 2;
 		else // soit la fenetre en haut soit la fenetre en bas qui est fixee
 			_rect.top = getSplitterFixPosY();
 	}
@@ -450,7 +456,7 @@ void Splitter::resizeSpliter(RECT *pRect)
 		//if resizeing should be done proportionately.
 		if (_dwFlags & SV_RESIZEWTHPERCNT)
 		{
-			_rect.left = (LONG)((rect.right * _splitPercent)/100) - _splitterSize / 2;
+			_rect.left = static_cast<LONG>((rect.right * _splitPercent)/100) - _splitterSize / 2;
 		}
 		else // soit la fenetre gauche soit la fenetre droit qui est fixee
 			_rect.left = getSplitterFixPosX();
@@ -459,7 +465,7 @@ void Splitter::resizeSpliter(RECT *pRect)
 	::MoveWindow(_hSelf, _rect.left, _rect.top, _rect.right, _rect.bottom, TRUE);
 	::SendMessage(_hParent, WM_RESIZE_CONTAINER, _rect.left, _rect.top);
 
-	RECT rc;
+	RECT rc{};
 	getClientRect(rc);
 	_clickZone2BR.right = getClickZone(WH::width);
 	_clickZone2BR.bottom = getClickZone(WH::height);
@@ -495,7 +501,7 @@ void Splitter::gotoRightBottom()
 {
 	if ((_dwFlags & SV_ENABLERDBLCLK) && (!_isFixed) && (_splitPercent < 99))
 	{
-		RECT rt;
+		RECT rt{};
 		GetClientRect(_hParent,&rt);
 
 		if (_dwFlags & SV_HORIZONTAL)
@@ -514,23 +520,39 @@ void Splitter::gotoRightBottom()
 
 void Splitter::drawSplitter()
 {
-	PAINTSTRUCT ps;
-	RECT rc, rcToDraw1, rcToDraw2, TLrc, BRrc;
+	PAINTSTRUCT ps {};
+	RECT rc {}, rcToDraw1 {}, rcToDraw2 {}, TLrc {}, BRrc {};
 
 	HDC hdc = ::BeginPaint(_hSelf, &ps);
 	getClientRect(rc);
 
 	bool isDarkMode = NppDarkMode::isEnabled();
 
+	HBRUSH hBrush = nullptr;
+	HBRUSH hBrushTop = nullptr;
+
 	HPEN holdPen = nullptr;
 	if (isDarkMode)
 	{
-		static HPEN g_hpen = CreatePen(PS_SOLID, 1, NppDarkMode::getDarkerTextColor());
-		holdPen = (HPEN)SelectObject(hdc, g_hpen);
-		FillRect(hdc, &rc, NppDarkMode::getSofterBackgroundBrush());
+		hBrush = NppDarkMode::getBackgroundBrush();
+		hBrushTop = NppDarkMode::getCtrlBackgroundBrush();
+
+		holdPen = static_cast<HPEN>(::SelectObject(hdc, NppDarkMode::getDarkerTextPen()));
+		::FillRect(hdc, &rc, NppDarkMode::getDlgBackgroundBrush());
+	}
+	else
+	{
+		hBrush = ::CreateSolidBrush(RGB(0xFF, 0xFF, 0xFF));
+		hBrushTop = ::GetSysColorBrush(COLOR_3DSHADOW);
 	}
 
-	if ((_splitterSize >= 4) && (_dwFlags & SV_RESIZEWTHPERCNT))
+	const UINT dpi = DPIManagerV2::getDpiForParent(_hParent); // _hParent is SplitterContainer, and its parent is main window
+	const auto scaledSizeOne = LONG{ DPIManagerV2::scale(1, dpi) };
+	const auto scaledSizeTwo = LONG{ DPIManagerV2::scale(2, dpi) };
+	const auto scaledSizeThree = LONG{ DPIManagerV2::scale(3, dpi) };
+	const auto scaledSizeFour = LONG{ DPIManagerV2::scale(4, dpi) };
+
+	if ((_splitterSize >= scaledSizeFour) && (_dwFlags & SV_RESIZEWTHPERCNT))
 	{
 		adjustZoneToDraw(TLrc, ZONE_TYPE::topLeft);
 		adjustZoneToDraw(BRrc, ZONE_TYPE::bottomRight);
@@ -540,18 +562,18 @@ void Splitter::drawSplitter()
 	if (isVertical())
 	{
 		rcToDraw2.top    = (_dwFlags & SV_RESIZEWTHPERCNT) ? _clickZone2TL.bottom : 0;
-		rcToDraw2.bottom = rcToDraw2.top + 2;
+		rcToDraw2.bottom = rcToDraw2.top + scaledSizeTwo;
 
-		rcToDraw1.top    = rcToDraw2.top + 1;
-		rcToDraw1.bottom = rcToDraw1.top + 2;
+		rcToDraw1.top    = rcToDraw2.top + scaledSizeOne;
+		rcToDraw1.bottom = rcToDraw1.top + scaledSizeTwo;
 	}
 	else
 	{
-		rcToDraw2.top    = 1;
-		rcToDraw2.bottom = 3;
+		rcToDraw2.top    = scaledSizeOne;
+		rcToDraw2.bottom = scaledSizeThree;
 
-		rcToDraw1.top    = 2;
-		rcToDraw1.bottom = 4;
+		rcToDraw1.top    = scaledSizeTwo;
+		rcToDraw1.bottom = scaledSizeFour;
 	}
 
 	int bottom = 0;
@@ -560,48 +582,52 @@ void Splitter::drawSplitter()
 	else
 		bottom = rc.bottom;
 
-	while (!isDarkMode && rcToDraw1.bottom <= bottom)
+	while (rcToDraw1.bottom <= bottom)
 	{
 		if (isVertical())
 		{
-			rcToDraw2.left  = 1;
-			rcToDraw2.right = 3;
+			rcToDraw2.left  = scaledSizeOne;
+			rcToDraw2.right = scaledSizeThree;
 
-			rcToDraw1.left  = 2;
-			rcToDraw1.right = 4;
+			rcToDraw1.left  = scaledSizeTwo;
+			rcToDraw1.right = scaledSizeFour;
 		}
 		else
 		{
 			rcToDraw2.left = _clickZone2TL.right;
-			rcToDraw2.right = rcToDraw2.left + 2;
+			rcToDraw2.right = rcToDraw2.left + scaledSizeTwo;
 
 			rcToDraw1.left = rcToDraw2.left;
-			rcToDraw1.right = rcToDraw1.left + 2;
+			rcToDraw1.right = rcToDraw1.left + scaledSizeTwo;
 		}
 
 		while (rcToDraw1.right <= (isVertical() ? rc.right : rc.right - _clickZone2BR.right))
 		{
-			::FillRect(hdc, &rcToDraw1, (HBRUSH)(RGB(0xFF, 0xFF, 0xFF)));
-			::FillRect(hdc, &rcToDraw2, (HBRUSH)(COLOR_3DSHADOW+1));
+			::FillRect(hdc, &rcToDraw1, hBrush);
+			::FillRect(hdc, &rcToDraw2, hBrushTop);
 
-			rcToDraw2.left += 4;
-			rcToDraw2.right += 4;
-			rcToDraw1.left += 4;
-			rcToDraw1.right += 4;
+			rcToDraw2.left  += scaledSizeFour;
+			rcToDraw2.right += scaledSizeFour;
+			rcToDraw1.left  += scaledSizeFour;
+			rcToDraw1.right += scaledSizeFour;
 		}
 
-		rcToDraw2.top += 4;
-		rcToDraw2.bottom += 4;
-		rcToDraw1.top += 4;
-		rcToDraw1.bottom += 4;
+		rcToDraw2.top    += scaledSizeFour;
+		rcToDraw2.bottom += scaledSizeFour;
+		rcToDraw1.top    += scaledSizeFour;
+		rcToDraw1.bottom += scaledSizeFour;
 	}
 
-	if ((_splitterSize >= 4) && (_dwFlags & SV_RESIZEWTHPERCNT))
+	if ((_splitterSize >= scaledSizeFour) && (_dwFlags & SV_RESIZEWTHPERCNT))
 		paintArrow(hdc, BRrc, isVertical() ? Arrow::right : Arrow::down);
 
 	if (isDarkMode)
 	{
-		SelectObject(hdc, holdPen);
+		::SelectObject(hdc, holdPen);
+	}
+	else
+	{
+		::DeleteObject(hBrush);
 	}
 
 	::EndPaint(_hSelf, &ps);
@@ -632,9 +658,11 @@ void Splitter::rotate()
 
 void Splitter::paintArrow(HDC hdc, const RECT &rect, Arrow arrowDir)
 {
-	RECT rc;
-	rc.left = rect.left; rc.top = rect.top;
-	rc.right = rect.right; rc.bottom = rect.bottom;
+	RECT rc {};
+	rc.left = rect.left;
+	rc.top = rect.top;
+	rc.right = rect.right;
+	rc.bottom = rect.bottom;
 
 	switch (arrowDir)
 	{
@@ -643,7 +671,6 @@ void Splitter::paintArrow(HDC hdc, const RECT &rect, Arrow arrowDir)
 			int x = rc.right;
 			int y = rc.top;
 
-			//::MoveToEx(hdc, x, y, NULL);
 			for (; (x > rc.left) && (y != rc.bottom) ; --x)
 			{
 				::MoveToEx(hdc, x, y++, NULL);
@@ -657,7 +684,6 @@ void Splitter::paintArrow(HDC hdc, const RECT &rect, Arrow arrowDir)
 			int x = rc.left;
 			int y = rc.top;
 
-			//::MoveToEx(hdc, x, y, NULL);
 			for (; (x < rc.right) && (y != rc.bottom) ; ++x)
 			{
 				::MoveToEx(hdc, x, y++, NULL);
@@ -671,7 +697,6 @@ void Splitter::paintArrow(HDC hdc, const RECT &rect, Arrow arrowDir)
 			int x = rc.left;
 			int y = rc.bottom;
 
-			//::MoveToEx(hdc, x, y, NULL);
 			for (; (y > rc.top) && (x != rc.right) ; --y)
 			{
 				::MoveToEx(hdc, x++, y, NULL);
@@ -685,7 +710,6 @@ void Splitter::paintArrow(HDC hdc, const RECT &rect, Arrow arrowDir)
 			int x = rc.left;
 			int y = rc.top;
 
-			//::MoveToEx(hdc, x, y, NULL);
 			for (; (y < rc.bottom) && (x != rc.right) ; ++y)
 			{
 				::MoveToEx(hdc, x++, y, NULL);
@@ -702,14 +726,14 @@ void Splitter::adjustZoneToDraw(RECT& rc2def, ZONE_TYPE whichZone)
 	if (_splitterSize < 4)
 		return;
 
-	int x0, y0, x1, y1, w, h;
+	int x0 = 0, y0 = 0, x1 = 0, y1 = 0, w = 0, h = 0;
 
-	if ((4 <= _splitterSize) && (_splitterSize <= 8))
+	if (/*(4 <= _splitterSize) && */(_splitterSize <= 8))
 	{
 		w = (isVertical() ? 4 : 7);
 		h = (isVertical() ? 7 : 4);
 	}
-	else // (_spiltterSize > 8)
+	else // (_splitterSize > 8)
 	{
 		w = (isVertical() ? 6  : 11);
 		h = (isVertical() ? 11 : 6);
@@ -755,4 +779,3 @@ void Splitter::adjustZoneToDraw(RECT& rc2def, ZONE_TYPE whichZone)
 	rc2def.right = x1;
 	rc2def.bottom = y1;
 }
-

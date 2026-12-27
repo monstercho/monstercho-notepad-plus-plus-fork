@@ -15,163 +15,349 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
-#include <memory>
+#include "shortcut.h"
+
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
-#include "shortcut.h"
+#include <cwchar>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <Scintilla.h>
+
+#include "FindReplaceDlg_rc.h"
+#include "Notepad_plus_Window.h"
+#include "NppDarkMode.h"
 #include "Parameters.h"
 #include "ScintillaEditView.h"
-#include "resource.h"
-#include "Notepad_plus_Window.h"
+#include "Window.h"
 #include "keys.h"
+#include "localization.h"
+#include "menuCmdID.h"
+#include "resource.h"
+#include "shortcutRc.h"
 
-using namespace std;
-
-const int KEY_STR_LEN = 16;
+using std::vector;
 
 struct KeyIDNAME {
-	const TCHAR * name;
-	UCHAR id;
+	const wchar_t* name = nullptr;
+	UCHAR id = 0;
 };
 
-KeyIDNAME namedKeyArray[] = {
-{TEXT("None"), VK_NULL},
+static constexpr std::array<KeyIDNAME, 174> namedKeyArray{ {
+{ L"None", VK_NULL },
 
-{TEXT("Backspace"), VK_BACK},
-{TEXT("Tab"), VK_TAB},
-{TEXT("Enter"), VK_RETURN},
-{TEXT("Esc"), VK_ESCAPE},
-{TEXT("Spacebar"), VK_SPACE},
+{ L"Backspace", VK_BACK },
+{ L"Tab", VK_TAB },
+{ L"Enter", VK_RETURN },
+{ L"Esc", VK_ESCAPE },
+{ L"Spacebar", VK_SPACE },
 
-{TEXT("Page up"), VK_PRIOR},
-{TEXT("Page down"), VK_NEXT},
-{TEXT("End"), VK_END},
-{TEXT("Home"), VK_HOME},
-{TEXT("Left"), VK_LEFT},
-{TEXT("Up"), VK_UP},
-{TEXT("Right"), VK_RIGHT},
-{TEXT("Down"), VK_DOWN},
+{ L"Page up", VK_PRIOR },
+{ L"Page down", VK_NEXT },
+{ L"End", VK_END },
+{ L"Home", VK_HOME },
+{ L"Left", VK_LEFT },
+{ L"Up", VK_UP },
+{ L"Right", VK_RIGHT },
+{ L"Down", VK_DOWN },
 
-{TEXT("INS"), VK_INSERT},
-{TEXT("DEL"), VK_DELETE},
+{ L"INS", VK_INSERT },
+{ L"DEL", VK_DELETE },
 
-{TEXT("0"), VK_0},
-{TEXT("1"), VK_1},
-{TEXT("2"), VK_2},
-{TEXT("3"), VK_3},
-{TEXT("4"), VK_4},
-{TEXT("5"), VK_5},
-{TEXT("6"), VK_6},
-{TEXT("7"), VK_7},
-{TEXT("8"), VK_8},
-{TEXT("9"), VK_9},
-{TEXT("A"), VK_A},
-{TEXT("B"), VK_B},
-{TEXT("C"), VK_C},
-{TEXT("D"), VK_D},
-{TEXT("E"), VK_E},
-{TEXT("F"), VK_F},
-{TEXT("G"), VK_G},
-{TEXT("H"), VK_H},
-{TEXT("I"), VK_I},
-{TEXT("J"), VK_J},
-{TEXT("K"), VK_K},
-{TEXT("L"), VK_L},
-{TEXT("M"), VK_M},
-{TEXT("N"), VK_N},
-{TEXT("O"), VK_O},
-{TEXT("P"), VK_P},
-{TEXT("Q"), VK_Q},
-{TEXT("R"), VK_R},
-{TEXT("S"), VK_S},
-{TEXT("T"), VK_T},
-{TEXT("U"), VK_U},
-{TEXT("V"), VK_V},
-{TEXT("W"), VK_W},
-{TEXT("X"), VK_X},
-{TEXT("Y"), VK_Y},
-{TEXT("Z"), VK_Z},
+{ L"0", VK_0 },
+{ L"1", VK_1 },
+{ L"2", VK_2 },
+{ L"3", VK_3 },
+{ L"4", VK_4 },
+{ L"5", VK_5 },
+{ L"6", VK_6 },
+{ L"7", VK_7 },
+{ L"8", VK_8 },
+{ L"9", VK_9 },
+{ L"A", VK_A },
+{ L"B", VK_B },
+{ L"C", VK_C },
+{ L"D", VK_D },
+{ L"E", VK_E },
+{ L"F", VK_F },
+{ L"G", VK_G },
+{ L"H", VK_H },
+{ L"I", VK_I },
+{ L"J", VK_J },
+{ L"K", VK_K },
+{ L"L", VK_L },
+{ L"M", VK_M },
+{ L"N", VK_N },
+{ L"O", VK_O },
+{ L"P", VK_P },
+{ L"Q", VK_Q },
+{ L"R", VK_R },
+{ L"S", VK_S },
+{ L"T", VK_T },
+{ L"U", VK_U },
+{ L"V", VK_V },
+{ L"W", VK_W },
+{ L"X", VK_X },
+{ L"Y", VK_Y },
+{ L"Z", VK_Z },
 
-{TEXT("Numpad 0"), VK_NUMPAD0},
-{TEXT("Numpad 1"), VK_NUMPAD1},
-{TEXT("Numpad 2"), VK_NUMPAD2},
-{TEXT("Numpad 3"), VK_NUMPAD3},
-{TEXT("Numpad 4"), VK_NUMPAD4},
-{TEXT("Numpad 5"), VK_NUMPAD5},
-{TEXT("Numpad 6"), VK_NUMPAD6},
-{TEXT("Numpad 7"), VK_NUMPAD7},
-{TEXT("Numpad 8"), VK_NUMPAD8},
-{TEXT("Numpad 9"), VK_NUMPAD9},
-{TEXT("Num *"), VK_MULTIPLY},
-{TEXT("Num +"), VK_ADD},
-//{TEXT("Num Enter"), VK_SEPARATOR},	//this one doesnt seem to work
-{TEXT("Num -"), VK_SUBTRACT},
-{TEXT("Num ."), VK_DECIMAL},
-{TEXT("Num /"), VK_DIVIDE},
-{TEXT("F1"), VK_F1},
-{TEXT("F2"), VK_F2},
-{TEXT("F3"), VK_F3},
-{TEXT("F4"), VK_F4},
-{TEXT("F5"), VK_F5},
-{TEXT("F6"), VK_F6},
-{TEXT("F7"), VK_F7},
-{TEXT("F8"), VK_F8},
-{TEXT("F9"), VK_F9},
-{TEXT("F10"), VK_F10},
-{TEXT("F11"), VK_F11},
-{TEXT("F12"), VK_F12},
+{ L"Numpad 0", VK_NUMPAD0 },
+{ L"Numpad 1", VK_NUMPAD1 },
+{ L"Numpad 2", VK_NUMPAD2 },
+{ L"Numpad 3", VK_NUMPAD3 },
+{ L"Numpad 4", VK_NUMPAD4 },
+{ L"Numpad 5", VK_NUMPAD5 },
+{ L"Numpad 6", VK_NUMPAD6 },
+{ L"Numpad 7", VK_NUMPAD7 },
+{ L"Numpad 8", VK_NUMPAD8 },
+{ L"Numpad 9", VK_NUMPAD9 },
+{ L"Num *", VK_MULTIPLY },
+{ L"Num +", VK_ADD },
+// {L"Num Enter"), VK_SEPARATOR}, //this one doesn't seem to work: see below
+{ L"Num -", VK_SUBTRACT },
+{ L"Num .", VK_DECIMAL },
+{ L"Num /", VK_DIVIDE },
+{ L"F1", VK_F1 },
+{ L"F2", VK_F2 },
+{ L"F3", VK_F3 },
+{ L"F4", VK_F4 },
+{ L"F5", VK_F5 },
+{ L"F6", VK_F6 },
+{ L"F7", VK_F7 },
+{ L"F8", VK_F8 },
+{ L"F9", VK_F9 },
+{ L"F10", VK_F10 },
+{ L"F11", VK_F11 },
+{ L"F12", VK_F12 },
 
-{TEXT("~"), VK_OEM_3},
-{TEXT("-"), VK_OEM_MINUS},
-{TEXT("="), VK_OEM_PLUS},
-{TEXT("["), VK_OEM_4},
-{TEXT("]"), VK_OEM_6},
-{TEXT(";"), VK_OEM_1},
-{TEXT("'"), VK_OEM_7},
-{TEXT("\\"), VK_OEM_5},
-{TEXT(","), VK_OEM_COMMA},
-{TEXT("."), VK_OEM_PERIOD},
-{TEXT("/"), VK_OEM_2},
+{ L"F13", VK_F13 },
+{ L"F14", VK_F14 },
+{ L"F15", VK_F15 },
+{ L"F16", VK_F16 },
+{ L"F17", VK_F17 },
+{ L"F18", VK_F18 },
+{ L"F19", VK_F19 },
+{ L"F20", VK_F20 },
+{ L"F21", VK_F21 },
+{ L"F22", VK_F22 },
+{ L"F23", VK_F23 },
+{ L"F24", VK_F24 },
 
-{TEXT("<>"), VK_OEM_102},
-};
+{ L"~", VK_OEM_3 },
+{ L"-", VK_OEM_MINUS },
+{ L"=", VK_OEM_PLUS },
+{ L"[", VK_OEM_4 },
+{ L"]", VK_OEM_6 },
+{ L";", VK_OEM_1 },
+{ L"'", VK_OEM_7 },
+{ L"\\", VK_OEM_5 },
+{ L",", VK_OEM_COMMA },
+{ L".", VK_OEM_PERIOD },
+{ L"/", VK_OEM_2 },
 
-#define nbKeys sizeof(namedKeyArray)/sizeof(KeyIDNAME)
+{ L"<>", VK_OEM_102 },
 
-generic_string Shortcut::toString() const
+// add placeholders for the VirtualKeys that aren't on the standard en-US keyboard
+{ L"", VK_OEM_8 },	// VK_OEM_8 not on US keyboards, despite being named
+{ L"", VK_SEPARATOR }, // used for the ',' in "1,234,567.89", but it's not on most keyboards, so keep it in the custom section
+{ L"", 0x88 },		// RESERVED
+{ L"", 0x89 },		// RESERVED
+{ L"", 0x8A },		// RESERVED
+{ L"", 0x8B },		// RESERVED
+{ L"", 0x8C },		// RESERVED
+{ L"", 0x8D },		// RESERVED
+{ L"", 0x8E },		// RESERVED
+{ L"", 0x8F },		// RESERVED
+{ L"", 0x92 },		// OEM SPECIFIC
+{ L"", 0x93 },		// OEM SPECIFIC
+{ L"", 0x94 },		// OEM SPECIFIC
+{ L"", 0x95 },		// OEM SPECIFIC
+{ L"", 0x96 },		// OEM SPECIFIC
+{ L"", 0x97 },		// UNASSIGNED
+{ L"", 0x98 },		// UNASSIGNED
+{ L"", 0x99 },		// UNASSIGNED
+{ L"", 0x9A },		// UNASSIGNED
+{ L"", 0x9B },		// UNASSIGNED
+{ L"", 0x9C },		// UNASSIGNED
+{ L"", 0x9D },		// UNASSIGNED
+{ L"", 0x9E },		// UNASSIGNED
+{ L"", 0x9F },		// UNASSIGNED
+{ L"", 0xB8 },		// RESERVED
+{ L"", 0xB9 },		// RESERVED
+{ L"", 0xC1 },		// RESERVED: ABNT_C1
+{ L"", 0xC2 },		// RESERVED: ABNT_C2
+{ L"", 0xC3 },		// RESERVED
+{ L"", 0xC4 },		// RESERVED
+{ L"", 0xC5 },		// RESERVED
+{ L"", 0xC6 },		// RESERVED
+{ L"", 0xC7 },		// RESERVED
+{ L"", 0xC8 },		// RESERVED
+{ L"", 0xC9 },		// RESERVED
+{ L"", 0xCA },		// RESERVED
+{ L"", 0xCB },		// RESERVED
+{ L"", 0xCC },		// RESERVED
+{ L"", 0xCD },		// RESERVED
+{ L"", 0xCE },		// RESERVED
+{ L"", 0xCF },		// RESERVED
+{ L"", 0xD0 },		// RESERVED
+{ L"", 0xD1 },		// RESERVED
+{ L"", 0xD2 },		// RESERVED
+{ L"", 0xD3 },		// RESERVED
+{ L"", 0xD4 },		// RESERVED
+{ L"", 0xD5 },		// RESERVED
+{ L"", 0xD6 },		// RESERVED
+{ L"", 0xD7 },		// RESERVED
+{ L"", 0xD8 },		// RESERVED
+{ L"", 0xD9 },		// RESERVED
+{ L"", 0xDA },		// RESERVED
+{ L"", 0xE0 },		// RESERVED
+{ L"", 0xE1 },		// OEM SPECIFIC
+{ L"", 0xE3 },		// OEM SPECIFIC
+{ L"", 0xE4 },		// OEM SPECIFIC
+{ L"", 0xE6 },		// OEM SPECIFIC
+{ L"", 0xE8 },		// UNASSIGNED
+{ L"", 0xE9 },		// OEM SPECIFIC
+{ L"", 0xEA },		// OEM SPECIFIC
+{ L"", 0xEB },		// OEM SPECIFIC
+{ L"", 0xEC },		// OEM SPECIFIC
+{ L"", 0xED },		// OEM SPECIFIC
+{ L"", 0xEE },		// OEM SPECIFIC
+{ L"", 0xEF },		// OEM SPECIFIC
+{ L"", 0xF0 },		// OEM SPECIFIC
+{ L"", 0xF1 },		// OEM SPECIFIC
+{ L"", 0xF2 },		// OEM SPECIFIC
+{ L"", 0xF3 },		// OEM SPECIFIC
+{ L"", 0xF4 },		// OEM SPECIFIC
+{ L"", 0xF5 },		// OEM SPECIFIC
+} };
+
+#define MAX_MAPSTR_CHARS 16
+std::map<UCHAR, std::array<wchar_t, MAX_MAPSTR_CHARS + 1>> oemVirtualKeyMap;
+
+std::vector<UCHAR> oemVkUsedIDs;
+
+static std::wstring codePointToUTF16(UINT cp)
 {
-	generic_string sc = TEXT("");
+	std::wstring buffer;
+
+	if (cp <= 0xFFFF)
+	{
+		buffer.push_back(static_cast<wchar_t>(cp));
+	}
+	else if (cp <= 0x10FFFF) [[unlikely]] // surrogate pairs
+	{
+		cp -= 0x10000;
+		buffer.push_back(static_cast<wchar_t>(0xD800 + (cp >> 10)));
+		buffer.push_back(static_cast<wchar_t>(0xDC00 + (cp & 0x3FF)));
+	}
+
+	return buffer;
+}
+
+static void setMapStr(UCHAR id, const std::wstring& str)
+{
+	auto& dest = oemVirtualKeyMap[id];
+	dest.fill(L'\0');
+
+	const auto len = std::min<size_t>(str.length(), dest.size() - 1);
+	std::copy_n(str.begin(), len, dest.begin());
+}
+
+static void mapOemVirtualKeys()
+{
+	// this function should only be called once, so update the flag
+	static bool isMapped = false;
+	if (isMapped) return;
+	
+	constexpr LANGID EN_US = 0x0409;
+
+	// determine the active keyboard "language"
+	const LANGID current_lang_id = LOWORD(::GetKeyboardLayout(0));
+	
+	constexpr std::array<UCHAR, 6> localizableNumpad{ VK_MULTIPLY, VK_ADD, VK_SUBTRACT, VK_DECIMAL, VK_DIVIDE, VK_SEPARATOR };
+	
+	// for each of the namedKeyArray, check if it's VK_OEM_*, and update the map of VK_OEM names as needed
+	for (size_t i = 0; i < namedKeyArray.size(); ++i)
+	{
+		const UCHAR keyID = namedKeyArray[i].id;
+
+		// only need to map the VK_OEM_* keys, which are all at or above 0xA0, or any of the localizable keys on the keypad
+		const bool keyIsLocalizableOnNumpad = std::find(localizableNumpad.begin(), localizableNumpad.end(), keyID) != localizableNumpad.end();
+		if ((keyID < 0xA0) && !keyIsLocalizableOnNumpad)
+			continue;
+
+		// now update the STR in the mapping
+		UINT v2c = ::MapVirtualKeyW(static_cast<UINT>(keyID), MAPVK_VK_TO_CHAR);
+
+		// there is no mapping
+		if (v2c == 0)
+			continue;
+
+		// if it's a "dead key" (pre-accent modifier) or "ligature key", it will be marked with high order bits; mask those out...
+		v2c &= 0x1FFFFF; // highest unicode is U+1F_FFFF, so that's the highest valid codepoint
+
+		std::wstring mapStr = codePointToUTF16(v2c);
+
+		// look for edge cases for naming
+		if (current_lang_id == EN_US && mapStr == L"`")
+		{
+			// en-US only: change from ` to ~, because that's what's historically been shown
+			mapStr = L"~";
+		}
+		else if (!mapStr.empty() && keyIsLocalizableOnNumpad)
+		{
+			// make sure any localized numeric-keypad characters have the "Num" as a prefix
+			mapStr = L"Num " + mapStr;
+		}
+		else if (mapStr == L"." && keyID != VK_DECIMAL && keyID != VK_OEM_PERIOD)
+		{
+			// the '.' being associated with something other than VK_DECIMAL and VK_OEM_PERIOD must be on the numeric keypad, probably as ABNT2_C2
+			mapStr = L"Num .";
+		}
+
+		setMapStr(keyID, mapStr);
+	}
+	isMapped = true;
+}
+
+std::wstring Shortcut::toString() const
+{
+	std::wstring sc;
 	if (!isEnabled())
 		return sc;
 
 	if (_keyCombo._isCtrl)
-		sc += TEXT("Ctrl+");
+		sc += L"Ctrl+";
 	if (_keyCombo._isAlt)
-		sc += TEXT("Alt+");
+		sc += L"Alt+";
 	if (_keyCombo._isShift)
-		sc += TEXT("Shift+");
+		sc += L"Shift+";
 
-	generic_string keyString;
+	std::wstring keyString;
 	getKeyStrFromVal(_keyCombo._key, keyString);
 	sc += keyString;
 	return sc;
 }
 
-void Shortcut::setName(const TCHAR * menuName, const TCHAR * shortcutName)
+void Shortcut::setName(const wchar_t* menuName, const wchar_t* shortcutName)
 {
-	lstrcpyn(_menuName, menuName, nameLenMax);
-	TCHAR const * name = shortcutName ? shortcutName : menuName;
-	int i = 0, j = 0;
-	while (name[j] != 0 && i < (nameLenMax-1))
+	std::wcsncpy(_menuName, menuName, menuItemStrLenMax);
+	const wchar_t* name = shortcutName ? shortcutName : menuName;
+	size_t i = 0, j = 0;
+	while (name[j] != 0 && i < (menuItemStrLenMax - 1))
 	{
-		if (name[j] != '&')
+		if (name[j] != L'&')
 		{
 			_name[i] = name[j];
 			++i;
 		}
 		else //check if this ampersand is being escaped
 		{
-			if (name[j+1] == '&') //escaped ampersand
+			if (name[j+1] == L'&') //escaped ampersand
 			{
 				_name[i] = name[j];
 				++i;
@@ -183,34 +369,34 @@ void Shortcut::setName(const TCHAR * menuName, const TCHAR * shortcutName)
 	_name[i] = 0;
 }
 
-generic_string ScintillaKeyMap::toString() const
+std::wstring ScintillaKeyMap::toString() const
 {
-	generic_string sc = TEXT("");
+	std::wstring sc;
 	size_t nbCombos = getSize();
 	for (size_t combo = 0; combo < nbCombos; ++combo)
 	{
 		sc += toString(combo);
 		if (combo < nbCombos - 1)
-			sc += TEXT(" or ");
+			sc += L" / ";
 	}
 	return sc;
 }
 
-generic_string ScintillaKeyMap::toString(size_t index) const
+std::wstring ScintillaKeyMap::toString(size_t index) const
 {
-	generic_string sc = TEXT("");
+	std::wstring sc;
 	if (!isEnabled())
 		return sc;
 
 	KeyCombo kc = _keyCombos[index];
 	if (kc._isCtrl)
-		sc += TEXT("Ctrl+");
+		sc += L"Ctrl+";
 	if (kc._isAlt)
-		sc += TEXT("Alt+");
+		sc += L"Alt+";
 	if (kc._isShift)
-		sc += TEXT("Shift+");
+		sc += L"Shift+";
 
-	generic_string keyString;
+	std::wstring keyString;
 	getKeyStrFromVal(kc._key, keyString);
 	sc += keyString;
 	return sc;
@@ -251,13 +437,13 @@ int ScintillaKeyMap::addKeyCombo(KeyCombo combo)
 
 	for (size_t i = 0; i < _size; ++i)
 	{	//if already in the list do not add it
-		KeyCombo & kc = _keyCombos[i];
+		const KeyCombo& kc = _keyCombos[i];
 		if (combo._key == kc._key && combo._isCtrl == kc._isCtrl && combo._isAlt == kc._isAlt && combo._isShift == kc._isShift)
-			return static_cast<int32_t>(i);	//already in the list
+			return static_cast<int>(i); // already in the list
 	}
 	_keyCombos.push_back(combo);
 	++_size;
-	return static_cast<int32_t>(_size - 1);
+	return static_cast<int>(_size - 1);
 }
 
 bool ScintillaKeyMap::isEnabled() const
@@ -270,12 +456,13 @@ size_t ScintillaKeyMap::getSize() const
 	return _size;
 }
 
-void getKeyStrFromVal(UCHAR keyVal, generic_string & str)
+void getKeyStrFromVal(UCHAR keyVal, std::wstring& str)
 {
-	str = TEXT("");
+	mapOemVirtualKeys();
+	str = L"";
 	bool found = false;
-	int i;
-	for (i = 0; i < nbKeys; ++i)
+	size_t i;
+	for (i = 0; i < namedKeyArray.size(); ++i)
 	{
 		if (keyVal == namedKeyArray[i].id)
 		{
@@ -284,28 +471,37 @@ void getKeyStrFromVal(UCHAR keyVal, generic_string & str)
 		}
 	}
 	if (found)
+	{
+		// by default, assume it will just use the original name
 		str = namedKeyArray[i].name;
+		
+		// but if that key is mapped on this keyboard, then use the mapped name (if the name is empty, it is not on the active keyboard)
+		if (oemVirtualKeyMap.find(namedKeyArray[i].id) != oemVirtualKeyMap.end())
+		{
+			str = oemVirtualKeyMap[namedKeyArray[i].id].data();
+		}
+	}
 	else 
-		str = TEXT("Unlisted");
+		str = L"Unlisted";
 }
 
-void getNameStrFromCmd(DWORD cmd, generic_string & str)
+void getNameStrFromCmd(DWORD cmd, std::wstring& str)
 {
 	if ((cmd >= ID_MACRO) && (cmd < ID_MACRO_LIMIT))
 	{
-		vector<MacroShortcut> & theMacros = (NppParameters::getInstance()).getMacroList();
+		const vector<MacroShortcut> & theMacros = (NppParameters::getInstance()).getMacroList();
 		int i = cmd - ID_MACRO;
 		str = theMacros[i].getName();
 	}
 	else if ((cmd >= ID_USER_CMD) && (cmd < ID_USER_CMD_LIMIT))
 	{
-		vector<UserCommand> & userCommands = (NppParameters::getInstance()).getUserCommandList();
+		const vector<UserCommand> & userCommands = (NppParameters::getInstance()).getUserCommandList();
 		int i = cmd - ID_USER_CMD;
 		str = userCommands[i].getName();
 	}
 	else if ((cmd >= ID_PLUGINS_CMD) && (cmd < ID_PLUGINS_CMD_LIMIT))
 	{
-		vector<PluginCmdShortcut> & pluginCmds = (NppParameters::getInstance()).getPluginCommandList();
+		const vector<PluginCmdShortcut> & pluginCmds = (NppParameters::getInstance()).getPluginCommandList();
 		size_t i = 0;
 		for (size_t j = 0, len = pluginCmds.size(); j < len ; ++j)
 		{
@@ -320,15 +516,14 @@ void getNameStrFromCmd(DWORD cmd, generic_string & str)
 	else
 	{
 		HWND hNotepad_plus = ::FindWindow(Notepad_plus_Window::getClassName(), NULL);
-		const int commandSize = 64;
-		TCHAR cmdName[commandSize];
+		wchar_t cmdName[menuItemStrLenMax];
 		HMENU m = reinterpret_cast<HMENU>(::SendMessage(hNotepad_plus, NPPM_INTERNAL_GETMENU, 0, 0));
-		int nbChar = ::GetMenuString(m, cmd, cmdName, commandSize, MF_BYCOMMAND);
+		int nbChar = ::GetMenuString(m, cmd, cmdName, menuItemStrLenMax, MF_BYCOMMAND);
 		if (!nbChar)
 			return;
 		bool fin = false;
 		int j = 0;
-		size_t len = lstrlen(cmdName);
+		const size_t len = std::wcslen(cmdName);
 		for (size_t i = 0 ; i < len; ++i)
 		{
 			switch(cmdName[i])
@@ -369,13 +564,17 @@ void Shortcut::updateConflictState(const bool endSession) const
 	::ShowWindow(::GetDlgItem(_hSelf, IDC_CONFLICT_STATIC), isConflict ? SW_SHOW : SW_HIDE);
 }
 
-INT_PTR CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM) 
+intptr_t CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) 
 {
 	switch (Message)
 	{
-		case WM_INITDIALOG :
+		case WM_INITDIALOG:
 		{
-			::SetDlgItemText(_hSelf, IDC_NAME_EDIT, _canModifyName ? getMenuName() : getName());	//display the menu name, with ampersands, for macros
+			NppDarkMode::autoSubclassAndThemeChildControls(_hSelf);
+
+			mapOemVirtualKeys();
+
+			::SetDlgItemText(_hSelf, IDC_NAME_EDIT, _canModifyName ? getMenuName() : getName()); // display the menu name, with ampersands, for macros
 			if (!_canModifyName)
 				::SendDlgItemMessage(_hSelf, IDC_NAME_EDIT, EM_SETREADONLY, TRUE, 0);
 			auto textlen = ::SendDlgItemMessage(_hSelf, IDC_NAME_EDIT, WM_GETTEXTLENGTH, 0, 0);
@@ -384,13 +583,29 @@ INT_PTR CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM)
 			::SendDlgItemMessage(_hSelf, IDC_ALT_CHECK, BM_SETCHECK, _keyCombo._isAlt?BST_CHECKED:BST_UNCHECKED, 0);
 			::SendDlgItemMessage(_hSelf, IDC_SHIFT_CHECK, BM_SETCHECK, _keyCombo._isShift?BST_CHECKED:BST_UNCHECKED, 0);
 			::EnableWindow(::GetDlgItem(_hSelf, IDOK), isValid() && (textlen > 0 || !_canModifyName));
+
+			// while buiding the IDC_KEY_COMBO keys, update the map to which VirtualKey is used for each index
 			int iFound = -1;
-			for (size_t i = 0 ; i < nbKeys ; ++i)
+			oemVkUsedIDs.clear();	// the logic below (always pushing onto the vector) requires that it starts fresh every time, otherwise it will grow every time the dialog is launched
+			for (size_t i = 0; i < namedKeyArray.size(); ++i)
 			{
-				::SendDlgItemMessage(_hSelf, IDC_KEY_COMBO, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(namedKeyArray[i].name));
+				const wchar_t* nameStr = namedKeyArray[i].name;
+
+				// use the virtual key value, if it's been mapped
+				if (oemVirtualKeyMap.find(namedKeyArray[i].id) != oemVirtualKeyMap.end())
+				{
+					nameStr = oemVirtualKeyMap[namedKeyArray[i].id].data();
+				}
+
+				// only add a key to the IDC_KEY_COMBO list if the string is not empty
+				if (nameStr[0])
+				{
+					::SendDlgItemMessage(_hSelf, IDC_KEY_COMBO, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(nameStr));
+					oemVkUsedIDs.push_back(namedKeyArray[i].id);
+				}
 
 				if (_keyCombo._key == namedKeyArray[i].id)
-					iFound = static_cast<int32_t>(i);
+					iFound = static_cast<int>(oemVkUsedIDs.size())-1; // -1 because it's already been added, so the most recent index of oemVkUsedIDs is 1 less than the length
 			}
 
 			if (iFound != -1)
@@ -402,29 +617,73 @@ INT_PTR CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM)
 			updateConflictState();
 			NativeLangSpeaker* nativeLangSpeaker = NppParameters::getInstance().getNativeLangSpeaker();
 			nativeLangSpeaker->changeDlgLang(_hSelf, "ShortcutMapperSubDialg");
-			goToCenter();
+			goToCenter(SWP_SHOWWINDOW | SWP_NOSIZE);
 			return TRUE;
 		}
 
-		case WM_COMMAND : 
+		case WM_CTLCOLOREDIT:
+		{
+			return NppDarkMode::onCtlColorCtrl(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORLISTBOX:
+		{
+			return NppDarkMode::onCtlColor(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORDLG:
+		case WM_CTLCOLORSTATIC:
+		{
+			auto dlgCtrlID = ::GetDlgCtrlID(reinterpret_cast<HWND>(lParam));
+			if (dlgCtrlID == IDC_NAME_EDIT)
+			{
+				return NppDarkMode::onCtlColor(reinterpret_cast<HDC>(wParam));
+			}
+			return NppDarkMode::onCtlColorDlg(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_PRINTCLIENT:
+		{
+			if (NppDarkMode::isEnabled())
+			{
+				return TRUE;
+			}
+			break;
+		}
+
+		case NPPM_INTERNAL_REFRESHDARKMODE:
+		{
+			NppDarkMode::autoThemeChildControls(_hSelf);
+			return TRUE;
+		}
+
+		case WM_DPICHANGED:
+		{
+			_dpiManager.setDpiWP(wParam);
+			setPositionDpi(lParam);
+
+			return TRUE;
+		}
+
+		case WM_COMMAND:
 		{
 			auto textlen = ::SendDlgItemMessage(_hSelf, IDC_NAME_EDIT, WM_GETTEXTLENGTH, 0, 0);
-			switch (wParam)
+			switch (LOWORD(wParam))
 			{
 				case IDC_CTRL_CHECK :
-					_keyCombo._isCtrl = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int32_t>(wParam), BM_GETCHECK, 0, 0);
+					_keyCombo._isCtrl = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int>(wParam), BM_GETCHECK, 0, 0);
 					::EnableWindow(::GetDlgItem(_hSelf, IDOK), isValid() && (textlen > 0 || !_canModifyName));
 					updateConflictState();
 					return TRUE;
 
 				case IDC_ALT_CHECK :
-					_keyCombo._isAlt = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int32_t>(wParam), BM_GETCHECK, 0, 0);
+					_keyCombo._isAlt = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int>(wParam), BM_GETCHECK, 0, 0);
 					::EnableWindow(::GetDlgItem(_hSelf, IDOK), isValid() && (textlen > 0 || !_canModifyName));
 					updateConflictState();
 					return TRUE;
 
 				case IDC_SHIFT_CHECK :
-					_keyCombo._isShift = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int32_t>(wParam), BM_GETCHECK, 0, 0);
+					_keyCombo._isShift = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int>(wParam), BM_GETCHECK, 0, 0);
 					updateConflictState();
 					return TRUE;
 
@@ -436,8 +695,8 @@ INT_PTR CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM)
 
 					if (_canModifyName)
 					{
-						TCHAR editName[nameLenMax];
-						::SendDlgItemMessage(_hSelf, IDC_NAME_EDIT, WM_GETTEXT, nameLenMax, reinterpret_cast<LPARAM>(editName));
+						wchar_t editName[menuItemStrLenMax]{};
+						::SendDlgItemMessage(_hSelf, IDC_NAME_EDIT, WM_GETTEXT, menuItemStrLenMax, reinterpret_cast<LPARAM>(editName));
 						setName(editName);
 					}
 					::EndDialog(_hSelf, 0);
@@ -462,8 +721,8 @@ INT_PTR CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM)
 					{
 						if (LOWORD(wParam) == IDC_KEY_COMBO)
 						{
-							auto i = ::SendDlgItemMessage(_hSelf, LOWORD(wParam), CB_GETCURSEL, 0, 0);
-							_keyCombo._key = namedKeyArray[i].id;
+							auto iSel = ::SendDlgItemMessage(_hSelf, LOWORD(wParam), CB_GETCURSEL, 0, 0);
+							_keyCombo._key = oemVkUsedIDs[iSel];
 							::EnableWindow(::GetDlgItem(_hSelf, IDOK), isValid() && (textlen > 0 || !_canModifyName));
 							::ShowWindow(::GetDlgItem(_hSelf, IDC_WARNING_STATIC), isEnabled()?SW_HIDE:SW_SHOW);
 							updateConflictState();
@@ -476,12 +735,13 @@ INT_PTR CALLBACK Shortcut::run_dlgProc(UINT Message, WPARAM wParam, LPARAM)
 		default :
 			return FALSE;
 	}
+	return FALSE;
 }
 
 // return true if one of CommandShortcuts is deleted. Otherwise false.
-void Accelerator::updateShortcuts() 
+void Accelerator::updateShortcuts()
 {
-	const array<unsigned long, 3> incrFindAccIds = { IDM_SEARCH_FINDNEXT, IDM_SEARCH_FINDPREV, IDM_SEARCH_FINDINCREMENT };
+	static constexpr std::array<unsigned long, 3> incrFindAccIds{ IDM_SEARCH_FINDNEXT, IDM_SEARCH_FINDPREV, IDM_SEARCH_FINDINCREMENT };
 
 	NppParameters& nppParam = NppParameters::getInstance();
 
@@ -496,10 +756,9 @@ void Accelerator::updateShortcuts()
 	size_t nbPluginCmd = pluginCommands.size();
 
 	delete [] _pAccelArray;
-	_pAccelArray = new ACCEL[nbMenu+nbMacro+nbUserCmd+nbPluginCmd];
+	_pAccelArray = new ACCEL[nbMenu + nbMacro + nbUserCmd + nbPluginCmd];
 	vector<ACCEL> incrFindAcc;
-
-	ACCEL *pSearchFindAccel = nullptr;
+	vector<ACCEL> findReplaceAcc;
 	int offset = 0;
 	size_t i = 0;
 	//no validation performed, it might be that invalid shortcuts are being used by default. Allows user to 'hack', might be a good thing
@@ -515,8 +774,10 @@ void Accelerator::updateShortcuts()
 			if (std::find(incrFindAccIds.begin(), incrFindAccIds.end(), shortcuts[i].getID()) != incrFindAccIds.end())
 				incrFindAcc.push_back(_pAccelArray[offset]);
 
-			if (shortcuts[i].getID() == IDM_SEARCH_FIND)
-				pSearchFindAccel = &_pAccelArray[offset];
+			if (shortcuts[i].getID() == IDM_SEARCH_FIND || shortcuts[i].getID() == IDM_SEARCH_REPLACE ||
+				shortcuts[i].getID() == IDM_SEARCH_FINDINFILES || shortcuts[i].getID() == IDM_SEARCH_MARK ||
+				shortcuts[i].getID() == IDM_SEARCH_FINDNEXT || shortcuts[i].getID() == IDM_SEARCH_FINDPREV)
+				findReplaceAcc.push_back(_pAccelArray[offset]);
 
 			++offset;
 		}
@@ -526,7 +787,7 @@ void Accelerator::updateShortcuts()
 	{
 		if (macros[i].isEnabled()) 
 		{
-			_pAccelArray[offset].cmd = (WORD)(macros[i].getID());
+			_pAccelArray[offset].cmd = static_cast<WORD>(macros[i].getID());
 			_pAccelArray[offset].fVirt = macros[i].getAcceleratorModifiers();
 			_pAccelArray[offset].key = macros[i].getKeyCombo()._key;
 			++offset;
@@ -537,7 +798,7 @@ void Accelerator::updateShortcuts()
 	{
 		if (userCommands[i].isEnabled())
 		{
-			_pAccelArray[offset].cmd = (WORD)(userCommands[i].getID());
+			_pAccelArray[offset].cmd = static_cast<WORD>(userCommands[i].getID());
 			_pAccelArray[offset].fVirt = userCommands[i].getAcceleratorModifiers();
 			_pAccelArray[offset].key = userCommands[i].getKeyCombo()._key;
 			++offset;
@@ -548,7 +809,7 @@ void Accelerator::updateShortcuts()
 	{
 		if (pluginCommands[i].isEnabled())
 		{
-			_pAccelArray[offset].cmd = (WORD)(pluginCommands[i].getID());
+			_pAccelArray[offset].cmd = static_cast<WORD>(pluginCommands[i].getID());
 			_pAccelArray[offset].fVirt = pluginCommands[i].getAcceleratorModifiers();
 			_pAccelArray[offset].key = pluginCommands[i].getKeyCombo()._key;
 			++offset;
@@ -566,27 +827,43 @@ void Accelerator::updateShortcuts()
 
 	if (_hIncFindAccTab)
 		::DestroyAcceleratorTable(_hIncFindAccTab);
-
 	size_t nb = incrFindAcc.size();
 	ACCEL *tmpIncrFindAccelArray = new ACCEL[nb];
 	for (i = 0; i < nb; ++i)
 	{
 		tmpIncrFindAccelArray[i] = incrFindAcc[i];
 	}
-	_hIncFindAccTab = ::CreateAcceleratorTable(tmpIncrFindAccelArray, static_cast<int32_t>(nb));
+	_hIncFindAccTab = ::CreateAcceleratorTable(tmpIncrFindAccelArray, static_cast<int>(nb));
 	delete [] tmpIncrFindAccelArray;
 
-	if (_hIncFindAccTab)
-		::DestroyAcceleratorTable(_hIncFindAccTab);
+	if (_hAccTabSwitch)
+		::DestroyAcceleratorTable(_hAccTabSwitch);
 
+	ACCEL accNextTab{ BYTE{FVIRTKEY | FCONTROL}, VK_TAB, IDC_NEXT_TAB };
+	ACCEL accPrevTab{ BYTE{FVIRTKEY | FCONTROL | FSHIFT}, VK_TAB, IDC_PREV_TAB };
+	vector<ACCEL> tabSwitchAcc{ accNextTab, accPrevTab };
+	const size_t nbTabSwitchAcc = tabSwitchAcc.size();
+	if (nbTabSwitchAcc > 0)
+	{
+		ACCEL* tmpTabSwitchAcc = new ACCEL[nbTabSwitchAcc];
+		for (i = 0; i < nbTabSwitchAcc; ++i)
+			tmpTabSwitchAcc[i] = tabSwitchAcc.at(i);
+		_hAccTabSwitch = ::CreateAcceleratorTable(tmpTabSwitchAcc, static_cast<int>(nbTabSwitchAcc));
+		delete[] tmpTabSwitchAcc;
+	}
 
 	if (_hFindAccTab)
 		::DestroyAcceleratorTable(_hFindAccTab);
-	if (pSearchFindAccel != nullptr)
+
+	size_t nbFindReplaceAcc = findReplaceAcc.size();
+	if (nbFindReplaceAcc)
 	{
-		ACCEL *tmpFindAccelArray = new ACCEL[1];
-		tmpFindAccelArray[0] = *pSearchFindAccel;
-		_hFindAccTab = ::CreateAcceleratorTable(tmpFindAccelArray, 1);
+		ACCEL* tmpFindAccelArray = new ACCEL[nbFindReplaceAcc];
+
+		for (size_t j = 0; j < nbFindReplaceAcc; ++j)
+			tmpFindAccelArray[j] = findReplaceAcc[j];
+
+		_hFindAccTab = ::CreateAcceleratorTable(tmpFindAccelArray, static_cast<int>(nbFindReplaceAcc));
 		delete[] tmpFindAccelArray;
 	}
 
@@ -623,18 +900,20 @@ void Accelerator::updateFullMenu()
 	::DrawMenuBar(_hMenuParent);
 }
 
-void Accelerator::updateMenuItemByCommand(const CommandShortcut& csc)
+void Accelerator::updateMenuItemByCommand(const CommandShortcut& csc) const
 {
-	int cmdID = csc.getID();
-	
-	// Ensure that the menu item checks set prior to this update remain in affect.
-	// Ensure that the menu item state is also maintained
-	UINT cmdFlags = GetMenuState(_hAccelMenu, cmdID, MF_BYCOMMAND );
-	cmdFlags = MF_BYCOMMAND | ((cmdFlags&MF_CHECKED) ? MF_CHECKED : MF_UNCHECKED) | ((cmdFlags&MF_DISABLED) ? MF_DISABLED : MF_ENABLED);
-	::ModifyMenu(_hAccelMenu, cmdID, cmdFlags, cmdID, csc.toMenuItemString().c_str());
+	const UINT cmdID = csc.getID();
+	std::wstring text = csc.toMenuItemString();
+
+	MENUITEMINFO mii{};
+	mii.cbSize = sizeof(mii);
+	mii.fMask = MIIM_STRING;
+	mii.dwTypeData = text.data();
+
+	::SetMenuItemInfoW(_hAccelMenu, cmdID, FALSE, &mii);
 }
 
-recordedMacroStep::recordedMacroStep(int iMessage, uptr_t wParam, uptr_t lParam, int codepage)
+recordedMacroStep::recordedMacroStep(int iMessage, uptr_t wParam, uptr_t lParam)
 	: _message(iMessage), _wParameter(wParam), _lParameter(lParam), _macroType(mtUseLParameter)
 { 
 	if (_lParameter)
@@ -663,9 +942,7 @@ recordedMacroStep::recordedMacroStep(int iMessage, uptr_t wParam, uptr_t lParam,
 			case IDD_FINDINFILES_FILTERS_COMBO:
 			{
 				char *ch = reinterpret_cast<char *>(_lParameter);
-				TCHAR tch[2];
-				::MultiByteToWideChar(codepage, 0, ch, -1, tch, 2);
-				_sParameter = *tch;
+				_sParameter = ch;
 				_macroType = mtUseSParameter;
 				_lParameter = 0;
 			}
@@ -829,11 +1106,14 @@ void recordedMacroStep::PlayBack(Window* pNotepad, ScintillaEditView *pEditView)
 
 		if (_macroType == mtUseSParameter) 
 		{
+			/*
 			int byteBufferLength = ::WideCharToMultiByte(static_cast<UINT>(pEditView->execute(SCI_GETCODEPAGE)), 0, _sParameter.c_str(), -1, NULL, 0, NULL, NULL);
 			auto byteBuffer = std::make_unique< char[] >(byteBufferLength);
 			::WideCharToMultiByte(static_cast<UINT>(pEditView->execute(SCI_GETCODEPAGE)), 0, _sParameter.c_str(), -1, byteBuffer.get(), byteBufferLength, NULL, NULL);
 			auto lParam = reinterpret_cast<LPARAM>(byteBuffer.get());
 			pEditView->execute(_message, _wParameter, lParam);
+			*/
+			pEditView->execute(_message, _wParameter, (LPARAM)_sParameter.c_str());
 		}
 		else
 		{
@@ -849,7 +1129,7 @@ void recordedMacroStep::PlayBack(Window* pNotepad, ScintillaEditView *pEditView)
 			|| (_message == SCI_INSERTTEXT) 
 			|| (_message == SCI_APPENDTEXT) )
 		{
-			SCNotification scnN;
+			SCNotification scnN{};
 			scnN.nmhdr.code = SCN_CHARADDED;
 			scnN.nmhdr.hwndFrom = pEditView->getHSelf();
 			scnN.nmhdr.idFrom = 0;
@@ -877,14 +1157,14 @@ void ScintillaAccelerator::init(vector<HWND> * vScintillas, HMENU hMenu, HWND me
 void ScintillaAccelerator::updateKeys() 
 {
 	NppParameters& nppParam = NppParameters::getInstance();
-	vector<ScintillaKeyMap> & map = nppParam.getScintillaKeyList();
+	const vector<ScintillaKeyMap> & map = nppParam.getScintillaKeyList();
 	size_t mapSize = map.size();
 	size_t index;
 	size_t nb = nbScintillas();
 	for (size_t i = 0; i < nb; ++i)
 	{
 		::SendMessage(_vScintillas[i], SCI_CLEARALLCMDKEYS, 0, 0);
-		for (int32_t j = static_cast<int32_t>(mapSize) - 1; j >= 0; j--) //reverse order, top of the list has highest priority
+		for (auto j = static_cast<int>(mapSize) - 1; j >= 0; --j) // reverse order, top of the list has highest priority
 		{	
 			ScintillaKeyMap skm = map[j];
 			if (skm.isEnabled()) 
@@ -897,17 +1177,16 @@ void ScintillaAccelerator::updateKeys()
 			{
 				updateMenuItemByID(skm, skm.getMenuCmdID());
 			}
-			if (j == 0)	//j is unsigned, so default method doesnt work
+			if (j == 0)	//j is unsigned, so default method doesn't work
 				break;
 		}
 	}
 }
 
-void ScintillaAccelerator::updateMenuItemByID(const ScintillaKeyMap& skm, int id)
+void ScintillaAccelerator::updateMenuItemByID(const ScintillaKeyMap& skm, int id) const
 {
-	const int commandSize = 64;
-	TCHAR cmdName[commandSize];
-	::GetMenuString(_hAccelMenu, id, cmdName, commandSize, MF_BYCOMMAND);
+	wchar_t cmdName[menuItemStrLenMax];
+	::GetMenuString(_hAccelMenu, id, cmdName, menuItemStrLenMax, MF_BYCOMMAND);
 	int i = 0;
 	while (cmdName[i] != 0)
 	{
@@ -918,14 +1197,20 @@ void ScintillaAccelerator::updateMenuItemByID(const ScintillaKeyMap& skm, int id
 		}
 		++i;
 	}
-	generic_string menuItem = cmdName;
+
+	std::wstring menuItem = cmdName;
 	if (skm.isEnabled())
 	{
-		menuItem += TEXT("\t");
-		//menuItem += TEXT("Sc:");	//sc: scintilla shortcut
+		menuItem += L"\t";
 		menuItem += skm.toString();
 	}
-	::ModifyMenu(_hAccelMenu, id, MF_BYCOMMAND, id, menuItem.c_str());
+
+	MENUITEMINFO mii{};
+	mii.cbSize = sizeof(mii);
+	mii.fMask = MIIM_STRING;
+	mii.dwTypeData = menuItem.data();
+
+	::SetMenuItemInfoW(_hAccelMenu, id, FALSE, &mii);
 	::DrawMenuBar(_hMenuParent);
 }
 
@@ -972,7 +1257,7 @@ void ScintillaKeyMap::showCurrentSettings()
 	::SendDlgItemMessage(_hSelf, IDC_CTRL_CHECK,	BM_SETCHECK, _keyCombo._isCtrl?BST_CHECKED:BST_UNCHECKED, 0);
 	::SendDlgItemMessage(_hSelf, IDC_ALT_CHECK,		BM_SETCHECK, _keyCombo._isAlt?BST_CHECKED:BST_UNCHECKED, 0);
 	::SendDlgItemMessage(_hSelf, IDC_SHIFT_CHECK,	BM_SETCHECK, _keyCombo._isShift?BST_CHECKED:BST_UNCHECKED, 0);
-	for (size_t i = 0 ; i < nbKeys ; ++i)
+	for (size_t i = 0; i < namedKeyArray.size(); ++i)
 	{
 		if (_keyCombo._key == namedKeyArray[i].id)
 		{
@@ -988,19 +1273,36 @@ void ScintillaKeyMap::updateListItem(int index)
 	::SendDlgItemMessage(_hSelf, IDC_LIST_KEYS, LB_DELETESTRING, index+1, 0);
 }
 
-INT_PTR CALLBACK ScintillaKeyMap::run_dlgProc(UINT Message, WPARAM wParam, LPARAM) 
+intptr_t CALLBACK ScintillaKeyMap::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) 
 {
 	
 	switch (Message)
 	{
-		case WM_INITDIALOG :
+		case WM_INITDIALOG:
 		{
+			NppDarkMode::autoSubclassAndThemeChildControls(_hSelf);
+
+			mapOemVirtualKeys();
+
 			::SetDlgItemText(_hSelf, IDC_NAME_EDIT, _name);
 			_keyCombo = _keyCombos[0];
+			oemVkUsedIDs.clear();	// the logic below (always pushing onto the vector) requires that it starts fresh every time, otherwise it will grow every time the dialog is launched
 
-			for (size_t i = 0 ; i < nbKeys ; ++i)
+			for (size_t i = 0; i < namedKeyArray.size(); ++i)
 			{
-				::SendDlgItemMessage(_hSelf, IDC_KEY_COMBO, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(namedKeyArray[i].name));
+				const wchar_t* nameStr = namedKeyArray[i].name;
+
+				if (oemVirtualKeyMap.find(namedKeyArray[i].id) != oemVirtualKeyMap.end()) 
+				{
+					nameStr = oemVirtualKeyMap[namedKeyArray[i].id].data();
+				}
+
+				// only add a key to the IDC_KEY_COMBO list if the string is not empty
+				if (nameStr[0])
+				{
+					::SendDlgItemMessage(_hSelf, IDC_KEY_COMBO, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(nameStr));
+					oemVkUsedIDs.push_back(namedKeyArray[i].id);
+				}
 			}
 
 			for (size_t i = 0; i < _size; ++i)
@@ -1017,26 +1319,70 @@ INT_PTR CALLBACK ScintillaKeyMap::run_dlgProc(UINT Message, WPARAM wParam, LPARA
 
 			NativeLangSpeaker* nativeLangSpeaker = NppParameters::getInstance().getNativeLangSpeaker();
 			nativeLangSpeaker->changeDlgLang(_hSelf, "ShortcutMapperSubDialg");
-			goToCenter();
+			goToCenter(SWP_SHOWWINDOW | SWP_NOSIZE);
 			return TRUE;
 		}
 
-		case WM_COMMAND : 
+		case WM_CTLCOLOREDIT:
 		{
-			switch (wParam)
+			return NppDarkMode::onCtlColor(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORLISTBOX:
+		{
+			return NppDarkMode::onCtlColorListbox(wParam, lParam);
+		}
+
+		case WM_CTLCOLORDLG:
+		case WM_CTLCOLORSTATIC:
+		{
+			auto dlgCtrlID = ::GetDlgCtrlID(reinterpret_cast<HWND>(lParam));
+			if (dlgCtrlID == IDC_NAME_EDIT)
+			{
+				return NppDarkMode::onCtlColor(reinterpret_cast<HDC>(wParam));
+			}
+			return NppDarkMode::onCtlColorDlg(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_PRINTCLIENT:
+		{
+			if (NppDarkMode::isEnabled())
+			{
+				return TRUE;
+			}
+			break;
+		}
+
+		case NPPM_INTERNAL_REFRESHDARKMODE:
+		{
+			NppDarkMode::autoThemeChildControls(_hSelf);
+			return TRUE;
+		}
+
+		case WM_DPICHANGED:
+		{
+			_dpiManager.setDpiWP(wParam);
+			setPositionDpi(lParam);
+
+			return TRUE;
+		}
+
+		case WM_COMMAND:
+		{
+			switch (LOWORD(wParam))
 			{
 				case IDC_CTRL_CHECK :
-					_keyCombo._isCtrl = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int32_t>(wParam), BM_GETCHECK, 0, 0);
+					_keyCombo._isCtrl = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int>(wParam), BM_GETCHECK, 0, 0);
 					validateDialog();
 					return TRUE;
 
 				case IDC_ALT_CHECK :
-					_keyCombo._isAlt = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int32_t>(wParam), BM_GETCHECK, 0, 0);
+					_keyCombo._isAlt = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int>(wParam), BM_GETCHECK, 0, 0);
 					validateDialog();
 					return TRUE;
 
 				case IDC_SHIFT_CHECK :
-					_keyCombo._isShift = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int32_t>(wParam), BM_GETCHECK, 0, 0);
+					_keyCombo._isShift = BST_CHECKED == ::SendDlgItemMessage(_hSelf, static_cast<int>(wParam), BM_GETCHECK, 0, 0);
 					validateDialog();
 					return TRUE;
 
@@ -1051,18 +1397,18 @@ INT_PTR CALLBACK ScintillaKeyMap::run_dlgProc(UINT Message, WPARAM wParam, LPARA
 					::EndDialog(_hSelf, -1);
 					return TRUE;
 
-				case IDC_BUTTON_ADD: 
+				case IDC_BUTTON_ADD:
 				{
 					size_t oldsize = _size;
 					int res = addKeyCombo(_keyCombo);
 					if (res > -1)
 					{
-						if (res == static_cast<int32_t>(oldsize))
+						if (res == static_cast<int>(oldsize))
 						{
 							::SendDlgItemMessage(_hSelf, IDC_LIST_KEYS, LB_INSERTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(toString(res).c_str()));
 						}
 						else
-						{	//update current generic_string, can happen if it was disabled
+						{	//update current string, can happen if it was disabled
 							updateListItem(res);
 						}
 						::SendDlgItemMessage(_hSelf, IDC_LIST_KEYS, LB_SETCURSEL, res, 0);
@@ -1095,14 +1441,14 @@ INT_PTR CALLBACK ScintillaKeyMap::run_dlgProc(UINT Message, WPARAM wParam, LPARA
 				}
 
 				default:
-					if (HIWORD(wParam) == CBN_SELCHANGE || HIWORD(wParam) == LBN_SELCHANGE)
+					if (HIWORD(wParam) == CBN_SELCHANGE) // LBN_SELCHANGE has same value 1
 					{
 						switch(LOWORD(wParam))
 						{
 							case IDC_KEY_COMBO:
 							{
-								auto i = ::SendDlgItemMessage(_hSelf, IDC_KEY_COMBO, CB_GETCURSEL, 0, 0);
-								_keyCombo._key = namedKeyArray[i].id;
+								auto iSel = ::SendDlgItemMessage(_hSelf, IDC_KEY_COMBO, CB_GETCURSEL, 0, 0);
+								_keyCombo._key = oemVkUsedIDs[iSel];
 								::ShowWindow(::GetDlgItem(_hSelf, IDC_WARNING_STATIC), isEnabled() ? SW_HIDE : SW_SHOW);
 								validateDialog();
 								return TRUE;
@@ -1121,35 +1467,62 @@ INT_PTR CALLBACK ScintillaKeyMap::run_dlgProc(UINT Message, WPARAM wParam, LPARA
 		default :
 			return FALSE;
 	}
-
-	//return FALSE;
+	return FALSE;
 }
 
-CommandShortcut::CommandShortcut(const Shortcut& sc, long id) :	Shortcut(sc), _id(id)
+void CommandShortcut::setCategoryFromMenu(HMENU hMenu)
 {
-	_shortcutName = sc.getName();
-	if ( _id < IDM_EDIT)
-		_category = TEXT("File");
+	NativeLangSpeaker* pNativeSpeaker = NppParameters::getInstance().getNativeLangSpeaker();
+
+	if (_id >= IDM_WINDOW_WINDOWS && _id <= IDM_WINDOW_SORT_FS_DSC)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "Window", L"Window");
+	else if ( _id >= IDM_VIEW_GOTO_ANOTHER_VIEW && _id <= IDM_VIEW_GOTO_END)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "view", L"View");
+	else if (_id == IDM_EDIT_LTR || _id == IDM_EDIT_RTL)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "view", L"View");
+	else if (_id == IDC_PREV_DOC || _id == IDC_NEXT_DOC)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "view", L"View");
+	else if (_id == IDM_FORMAT_TODOS || _id == IDM_FORMAT_TOUNIX || _id == IDM_FORMAT_TOMAC)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "edit", L"Edit");
+	else if (_id == IDM_EDIT_AUTOCOMPLETE || _id == IDM_EDIT_AUTOCOMPLETE_CURRENTFILE || _id == IDM_EDIT_FUNCCALLTIP ||
+		_id == IDM_EDIT_AUTOCOMPLETE_PATH || _id == IDM_EDIT_FUNCCALLTIP_PREVIOUS || _id == IDM_EDIT_FUNCCALLTIP_NEXT)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "edit", L"Edit");
+	else if (_id == IDM_LANGSTYLE_CONFIG_DLG)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "settings", L"Settings");
+	else if (_id == IDM_MACRO_STARTRECORDINGMACRO  ||_id == IDM_MACRO_STOPRECORDINGMACRO  || _id == IDM_MACRO_RUNMULTIMACRODLG ||
+		_id == IDM_MACRO_PLAYBACKRECORDEDMACRO  ||_id == IDM_MACRO_SAVECURRENTMACRO || _id == IDC_EDIT_TOGGLEMACRORECORDING)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "macro", L"Macro");
+
+
+	else if ( _id < IDM_EDIT)
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "file", L"File");
 	else if ( _id < IDM_SEARCH)
-		_category = TEXT("Edit");
-	else if (_id >= IDM_EDIT_AUTOCOMPLETE and _id <= IDM_EDIT_AUTOCOMPLETE_PATH)
-		_category = TEXT("Edit");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "edit",L"Edit");
 	else if ( _id < IDM_VIEW)
-		_category = TEXT("Search");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "search", L"Search");
 	else if ( _id < IDM_FORMAT)
-		_category = TEXT("View");
-	else if ( _id >= IDM_VIEW_GOTO_ANOTHER_VIEW and _id <= IDM_VIEW_LOAD_IN_NEW_INSTANCE)
-		_category = TEXT("View");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "view", L"View");
 	else if ( _id < IDM_LANG)
-		_category = TEXT("Format");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "encoding", L"Encoding");
 	else if ( _id < IDM_ABOUT)
-		_category = TEXT("Lang");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "language", L"Language");
 	else if ( _id < IDM_SETTING)
-		_category = TEXT("About");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "about", L"About");
 	else if ( _id < IDM_TOOL)
-		_category = TEXT("Setting");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "settings", L"Settings");
 	else if ( _id < IDM_EXECUTE)
-		_category = TEXT("Tool");
-	else
-		_category = TEXT("Execute");
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "tools", L"Tools");
+	else // _id >= IDM_EXECUTE
+		pNativeSpeaker->getMainMenuEntryName(_category, hMenu, "run", L"Run");
+}
+
+bool CommandShortcut::assign(const Shortcut& sct)
+{
+	if (*this != sct)
+	{
+		std::wcscpy(_name, sct.getName());
+		_keyCombo = sct.getKeyCombo();
+		return true;
+	}
+	return false;
 }

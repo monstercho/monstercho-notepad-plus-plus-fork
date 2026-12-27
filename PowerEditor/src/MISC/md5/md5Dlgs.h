@@ -14,69 +14,52 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+
 #pragma once
+
+#include <windows.h>
 
 #include "StaticDialog.h"
 
-enum hashType {hash_md5, hash_sha256};
+enum hashType {hash_md5 = 16, hash_sha1 = 20, hash_sha256 = 32, hash_sha512 = 64};
 
-LRESULT run_textEditProc(WNDPROC oldEditProc, HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+#define HASH_MAX_LENGTH hash_sha512
+#define HASH_STR_MAX_LENGTH (hash_sha512 * 2 + 1)
 
 class HashFromFilesDlg : public StaticDialog
 {
 public :
-	HashFromFilesDlg() = default;
-
 	void doDialog(bool isRTL = false);
-    virtual void destroy() {};
+	void destroyFont();
+	void destroy() override;
 	void setHashType(hashType hashType2set);
 
 protected :
-	virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+	intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 	hashType _ht = hash_md5;
 
-	static LRESULT CALLBACK HashPathEditStaticProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-		const auto dlg = (HashFromFilesDlg *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA));
-		return (run_textEditProc(dlg->_oldHashPathEditProc, hwnd, message, wParam, lParam));
-	};
-
-	static LRESULT CALLBACK HashResultStaticProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-		const auto dlg = (HashFromFilesDlg *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA));
-		return (run_textEditProc(dlg->_oldHashResultProc, hwnd, message, wParam, lParam));
-	};
-
 private :
-	WNDPROC _oldHashPathEditProc = nullptr;
-	WNDPROC _oldHashResultProc = nullptr;
+	HFONT _hFont = nullptr;
+
+	void setFont();
 };
 
 class HashFromTextDlg : public StaticDialog
 {
 public :
-	HashFromTextDlg() = default;
-
 	void doDialog(bool isRTL = false);
-    virtual void destroy() {};
+	void destroy() override;
+	void destroyFont();
 	void generateHash();
 	void generateHashPerLine();
 	void setHashType(hashType hashType2set);
 
 protected :
-	virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+	intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 	hashType _ht = hash_md5;
 
-	static LRESULT CALLBACK HashTextEditStaticProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-		const auto dlg = (HashFromTextDlg *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA));
-		return (run_textEditProc(dlg->_oldHashTextEditProc, hwnd, message, wParam, lParam));
-	};
-
-	static LRESULT CALLBACK HashResultStaticProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-		const auto dlg = (HashFromTextDlg *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA));
-		return (run_textEditProc(dlg->_oldHashResultProc, hwnd, message, wParam, lParam));
-	};
-
 private :
-	WNDPROC _oldHashTextEditProc = nullptr;
-	WNDPROC _oldHashResultProc = nullptr;
-};
+	HFONT _hFont = nullptr;
 
+	void setFont();
+};

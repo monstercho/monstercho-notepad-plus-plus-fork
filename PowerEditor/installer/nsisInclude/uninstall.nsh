@@ -17,12 +17,21 @@
 Var installPath
 Var doLocalConf
 Var keepUserData
+
 Function un.onInit
+
+!ifdef ARCH64 || ARCHARM64 ; x64 or ARM64 : installation of 64 bits Notepad++ & its 64 bits components
+	StrCpy $winSysDir "$WINDIR\System32"
+!else ; installation of 32 bits Notepad++ & its 32 bits components
+	StrCpy $winSysDir "$WINDIR\SysWOW64"
+!endif
+
 	StrCpy $keepUserData "false"	; default value(It is must, otherwise few files such as shortcuts.xml, contextMenu.xml etc, will not be removed when $INSTDIR\doLocalConf.xml is not available.)
 	; determinate theme path for uninstall themes
 	StrCpy $installPath "$APPDATA\${APPNAME}"
 	StrCpy $doLocalConf "false"
 	IfFileExists $INSTDIR\doLocalConf.xml doesExist noneExist
+
 doesExist:
 	StrCpy $installPath $INSTDIR
 	StrCpy $doLocalConf "true"
@@ -41,28 +50,36 @@ Function un.onUninstSuccess
 	RMDir "$INSTDIR\plugins\"
 	RMDir "$INSTDIR\updater\"
 	RMDir "$INSTDIR\autoCompletion\"
+	RMDir "$INSTDIR\functionList\"
+	RMDir "$INSTDIR\themes\"
+	RMDir "$INSTDIR\contextmenu\"
 	RMDir "$INSTDIR\"
 
 	RMDir "$APPDATA\${APPNAME}\plugins\"
-	RMDir "$installPath\userDefineLangs\"
 	RMDir "$installPath\themes\"	; if files are kept because of $keepUserData, this will not be deleted
+	RMDir "$installPath\userDefineLangs\"
+	RMDir "$installPath\contextmenu\"
 	RMDir "$installPath\"
 FunctionEnd
 
 
 Section un.explorerContextMenu
-	Exec 'regsvr32 /u /s "$INSTDIR\NppShell_01.dll"'
-	Exec 'regsvr32 /u /s "$INSTDIR\NppShell_02.dll"'
-	Exec 'regsvr32 /u /s "$INSTDIR\NppShell_03.dll"'
-	Exec 'regsvr32 /u /s "$INSTDIR\NppShell_04.dll"'
-	Exec 'regsvr32 /u /s "$INSTDIR\NppShell_05.dll"'
-	Exec 'regsvr32 /u /s "$INSTDIR\NppShell_06.dll"'
-	Delete "$INSTDIR\NppShell_01.dll"
-	Delete "$INSTDIR\NppShell_02.dll"
-	Delete "$INSTDIR\NppShell_03.dll"
-	Delete "$INSTDIR\NppShell_04.dll"
-	Delete "$INSTDIR\NppShell_05.dll"
-	Delete "$INSTDIR\NppShell_06.dll"
+	
+!ifdef ARCH64 || ARCHARM64
+	IfFileExists "$INSTDIR\contextmenu\NppShell.dll" 0 +2
+		ExecWait '"$winSysDir\rundll32.exe" "$INSTDIR\contextmenu\NppShell.dll",CleanupDll'
+	SetRegView 64
+!else
+	ExecWait '"$winSysDir\regsvr32.exe" /u /s "$INSTDIR\contextmenu\NppShell.dll"'
+	SetRegView 32
+!endif
+
+    DeleteRegKey HKCR "*\shell\ANotepad++64"
+    DeleteRegKey HKCR "CLSID\{B298D29A-A6ED-11DE-BA8C-A68E55D89593}"
+
+    Delete "$INSTDIR\contextmenu\NppShell.dll"
+    Delete "$INSTDIR\contextmenu\NppShell.msix"
+    RMDir  "$INSTDIR\contextmenu"
 SectionEnd
 
 Section un.UnregisterFileExt
@@ -144,9 +161,10 @@ FunctionEnd
 !else
 	SetRegView 64
 !endif
+
 	DeleteRegKey HKLM "${UNINSTALL_REG_KEY}"
 	DeleteRegKey HKLM "SOFTWARE\${APPNAME}"
-	;DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\notepad++.exe"
+
 !ifdef ARCH64
 	SetRegView 64
 !else ifdef ARCHARM64
@@ -176,9 +194,7 @@ FunctionEnd
 
 
 Section Uninstall
-!ifdef ARCH64
-	SetRegView 64
-!else ifdef ARCHARM64
+!ifdef ARCH64 || ARCHARM64
 	SetRegView 64
 !else
 	SetRegView 32
@@ -223,16 +239,21 @@ Section Uninstall
 		Delete "$INSTDIR\langs.xml"
 		Delete "$INSTDIR\stylers.xml"
 		Delete "$INSTDIR\contextMenu.xml"
+		Delete "$INSTDIR\tabContextMenu.xml"
 		Delete "$INSTDIR\shortcuts.xml"
 		Delete "$INSTDIR\functionList.xml"
 		Delete "$INSTDIR\session.xml"
 		Delete "$INSTDIR\nativeLang.xml"
 		Delete "$INSTDIR\userDefineLang.xml"
+		Delete "$INSTDIR\nppLogNulContentCorruptionIssue.xml"
+		Delete "$INSTDIR\toolbarIcons.xml"
 	${endIf}
 	
 	Delete "$INSTDIR\config.model.xml"
 	Delete "$INSTDIR\langs.model.xml"
 	Delete "$INSTDIR\stylers.model.xml"
+	Delete "$INSTDIR\tabContextMenu_example.xml"
+	Delete "$INSTDIR\toolbarButtonsConf_example.xml"
 	Delete "$INSTDIR\stylers_remove.xml"
 	Delete "$INSTDIR\localization\english.xml"
 	Delete "$INSTDIR\LINEDRAW.TTF"
@@ -244,6 +265,7 @@ Section Uninstall
 	Delete "$INSTDIR\userDefinedLang-markdown.default.modern.xml"
 	Delete "$INSTDIR\userDefineLangs\userDefinedLang-markdown.default.modern.xml"
 	Delete "$INSTDIR\userDefineLangs\markdown._preinstalled.udl.xml"
+	Delete "$INSTDIR\userDefineLangs\markdown._preinstalled_DM.udl.xml"
 	Delete "$INSTDIR\doLocalConf.xml"
 	Delete "$INSTDIR\uninstall.ini"
 	
@@ -264,8 +286,13 @@ Section Uninstall
 		Delete "$APPDATA\${APPNAME}\session.xml"
 		Delete "$APPDATA\${APPNAME}\userDefineLang.xml"
 		Delete "$APPDATA\${APPNAME}\insertExt.ini"
+		Delete "$APPDATA\${APPNAME}\nppLogNulContentCorruptionIssue.log"
+		Delete "$APPDATA\${APPNAME}\tabContextMenu_example.xml"
+		Delete "$APPDATA\${APPNAME}\toolbarButtonsConf_example.xml"
+		Delete "$APPDATA\${APPNAME}\toolbarIcons.xml"
 		Delete "$APPDATA\${APPNAME}\userDefineLangs\userDefinedLang-markdown.default.modern.xml"
 		Delete "$APPDATA\${APPNAME}\userDefineLangs\markdown._preinstalled.udl.xml"
+		Delete "$APPDATA\${APPNAME}\userDefineLangs\markdown._preinstalled_DM.udl.xml"
 		RMDir /r "$APPDATA\${APPNAME}\plugins\"
 		RMDir /r "$APPDATA\${APPNAME}\backup\"	; Remove backup folder recursively if not empty
 		RMDir "$APPDATA\${APPNAME}\themes\"	; has no effect as not empty at this moment, but it is taken care at un.onUninstSuccess
@@ -281,6 +308,8 @@ Section Uninstall
 	RMDir "$INSTDIR\plugins\"
 	RMDir "$INSTDIR\themes\"
 	RMDir "$INSTDIR\localization\"
+	RMDir "$INSTDIR\functionList\"
+	RMDir "$INSTDIR\contextmenu\"
 	RMDir "$INSTDIR\"
 	RMDir "$SMPROGRAMS\${APPNAME}"
 

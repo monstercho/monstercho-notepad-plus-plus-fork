@@ -17,125 +17,169 @@
 
 #include "GoToLineDlg.h"
 
+#include <windows.h>
 
-INT_PTR CALLBACK GoToLineDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM)
+#include <string>
+
+#include <Scintilla.h>
+
+#include "NppConstants.h"
+#include "NppDarkMode.h"
+#include "Parameters.h"
+#include "resource.h"
+
+intptr_t CALLBACK GoToLineDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
-	switch (message) 
+	switch (message)
 	{
-		case WM_INITDIALOG :
+		case WM_INITDIALOG:
 		{
-			::SendDlgItemMessage(_hSelf, IDC_RADIO_GOTOLINE, BM_SETCHECK, TRUE, 0);
-			goToCenter();
+			NppDarkMode::autoSubclassAndThemeChildControls(_hSelf);
+
+			setChecked(IDC_RADIO_GOTOLINE);
+			goToCenter(SWP_SHOWWINDOW | SWP_NOSIZE);
 			return TRUE;
 		}
-		case WM_COMMAND : 
+
+		case WM_CTLCOLOREDIT:
 		{
-			switch (wParam)
+			return NppDarkMode::onCtlColorCtrl(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORDLG:
+		{
+			return NppDarkMode::onCtlColorDlg(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORSTATIC:
+		{
+			const auto hdcStatic = reinterpret_cast<HDC>(wParam);
+			const auto dlgCtrlID = ::GetDlgCtrlID(reinterpret_cast<HWND>(lParam));
+			if (dlgCtrlID == ID_CURRLINE_EDIT)
+			{
+				return NppDarkMode::onCtlColor(hdcStatic);
+			}
+			return NppDarkMode::onCtlColorDlg(hdcStatic);
+		}
+
+		case WM_PRINTCLIENT:
+		{
+			if (NppDarkMode::isEnabled())
+			{
+				return TRUE;
+			}
+			break;
+		}
+
+		case NPPM_INTERNAL_REFRESHDARKMODE:
+		{
+			NppDarkMode::autoThemeChildControls(_hSelf);
+			return TRUE;
+		}
+
+		case WM_DPICHANGED:
+		{
+			_dpiManager.setDpiWP(wParam);
+			setPositionDpi(lParam);
+
+			return TRUE;
+		}
+
+		case WM_COMMAND:
+		{
+			switch (LOWORD(wParam))
 			{
 				case IDCANCEL : // Close
 					display(false);
-                    cleanLineEdit();
 					return TRUE;
 
 				case IDOK :
                 {
-                    int line = getLine();
+					(*_ppEditView)->execute(SCI_SETMODEVENTMASK, MODEVENTMASK_OFF);
+                    long long line = getLine();
                     if (line != -1)
                     {
                         display(false);
-                        cleanLineEdit();
 						if (_mode == go2line)
 						{
-							(*_ppEditView)->execute(SCI_ENSUREVISIBLE, line-1);
-							(*_ppEditView)->execute(SCI_GOTOLINE, line-1);
+							(*_ppEditView)->execute(SCI_ENSUREVISIBLE, static_cast<WPARAM>(line - 1));
+							(*_ppEditView)->execute(SCI_GOTOLINE, static_cast<WPARAM>(line - 1));
 						}
 						else
 						{
-							int posToGoto = 0;
+							size_t posToGoto = 0;
 							if (line > 0)
 							{
 								// make sure not jumping into the middle of a multibyte character
 								// or into the middle of a CR/LF pair for Windows files
-								auto before = (*_ppEditView)->execute(SCI_POSITIONBEFORE, line);
-								posToGoto = static_cast<int>((*_ppEditView)->execute(SCI_POSITIONAFTER, before));
+								auto before = (*_ppEditView)->execute(SCI_POSITIONBEFORE, static_cast<WPARAM>(line));
+								posToGoto = (*_ppEditView)->execute(SCI_POSITIONAFTER, before);
 							}
 							auto sci_line = (*_ppEditView)->execute(SCI_LINEFROMPOSITION, posToGoto);
 							(*_ppEditView)->execute(SCI_ENSUREVISIBLE, sci_line);
 							(*_ppEditView)->execute(SCI_GOTOPOS, posToGoto);
 						}
 					}
+					unsigned long MODEVENTMASK_ON = NppParameters::getInstance().getScintillaModEventMask();
+					(*_ppEditView)->execute(SCI_SETMODEVENTMASK, MODEVENTMASK_ON);
 
-					SCNotification notification = {};
+					SCNotification notification{};
 					notification.nmhdr.code = SCN_PAINTED;
 					notification.nmhdr.hwndFrom = _hSelf;
 					notification.nmhdr.idFrom = ::GetDlgCtrlID(_hSelf);
 					::SendMessage(_hParent, WM_NOTIFY, LINKTRIGGERED, reinterpret_cast<LPARAM>(&notification));
 
-                    (*_ppEditView)->getFocus();
+                    (*_ppEditView)->grabFocus();
                     return TRUE;
                 }
 
-				case IDC_RADIO_GOTOLINE :
-				case IDC_RADIO_GOTOOFFSET :
+				case IDC_RADIO_GOTOLINE:
+				case IDC_RADIO_GOTOOFFSET:
 				{
-				
-					bool isLine, isOffset;
 					if (wParam == IDC_RADIO_GOTOLINE)
 					{
-						isLine = true;
-						isOffset = false;
 						_mode = go2line;
 					}
 					else
 					{
-						isLine = false;
-						isOffset = true;
 						_mode = go2offsset;
 					}
-					::SendDlgItemMessage(_hSelf, IDC_RADIO_GOTOLINE, BM_SETCHECK, isLine, 0);
-					::SendDlgItemMessage(_hSelf, IDC_RADIO_GOTOOFFSET, BM_SETCHECK, isOffset, 0);
+
 					updateLinesNumbers();
 					return TRUE;
 				}
 
-				default :
+				default:
 				{
-					switch (HIWORD(wParam))
-					{
-						case EN_SETFOCUS :
-						case BN_SETFOCUS :
-							updateLinesNumbers();
-							return TRUE;
-						default :
-							return TRUE;
-					}
 					break;
 				}
 			}
+			return FALSE;
 		}
 
 		default :
 			return FALSE;
 	}
+	return FALSE;
 }
 
-void GoToLineDlg::updateLinesNumbers() const 
+void GoToLineDlg::updateLinesNumbers() const
 {
-	unsigned int current = 0;
-	unsigned int limit = 0;
+	size_t current = 0;
+	size_t limit = 0;
 	
 	if (_mode == go2line)
 	{
-		current = static_cast<unsigned int>((*_ppEditView)->getCurrentLineNumber() + 1);
-		limit = static_cast<unsigned int>((*_ppEditView)->execute(SCI_GETLINECOUNT));
+		current = (*_ppEditView)->getCurrentLineNumber() + 1;
+		limit = (*_ppEditView)->execute(SCI_GETLINECOUNT);
 	}
 	else
 	{
-		current = static_cast<unsigned int>((*_ppEditView)->execute(SCI_GETCURRENTPOS));
-		int currentDocLength = (*_ppEditView)->getCurrentDocLen();
-		limit = static_cast<unsigned int>(currentDocLength > 0 ? currentDocLength - 1 : 0);
+		current = (*_ppEditView)->execute(SCI_GETCURRENTPOS);
+		size_t currentDocLength = (*_ppEditView)->getCurrentDocLen();
+		limit = (currentDocLength > 0 ? currentDocLength - 1 : 0);
 	}
-    ::SetDlgItemInt(_hSelf, ID_CURRLINE, current, FALSE);
-    ::SetDlgItemInt(_hSelf, ID_LASTLINE, limit, FALSE);
-}
 
+	::SetDlgItemTextW(_hSelf, ID_CURRLINE_EDIT, std::to_wstring(current).c_str());
+	::SetDlgItemTextW(_hSelf, ID_LASTLINE, std::to_wstring(limit).c_str());
+}

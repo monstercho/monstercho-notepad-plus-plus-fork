@@ -14,16 +14,17 @@
 class CReadFileChanges
 {
 public:
-	CReadFileChanges();
-	~CReadFileChanges();
+	CReadFileChanges() {
+		_lastFileInfo.dwFileAttributes = INVALID_FILE_ATTRIBUTES;
+	}
+	~CReadFileChanges() {}
 	void AddFile(LPCTSTR szDirectory, DWORD dwNotifyFilter);
 	BOOL DetectChanges();
 	void Terminate();
 
 private:
-	LPCTSTR _szFile;
-	DWORD _dwNotifyFilter;
-	WIN32_FILE_ATTRIBUTE_DATA _lastFileInfo;
-
+	LPCTSTR _szFile = nullptr;
+	DWORD _dwNotifyFilter = 0;
+	WIN32_FILE_ATTRIBUTE_DATA _lastFileInfo = {};
 };
 

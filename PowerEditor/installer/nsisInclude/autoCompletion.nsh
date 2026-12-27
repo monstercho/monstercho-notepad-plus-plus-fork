@@ -16,13 +16,13 @@
 
 
 SectionGroup "Auto-completion Files" autoCompletionComponent
-	SetOverwrite off
-	
+	SetOverwrite on
+
 	${MementoSection} "C" C
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\c.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "C++" C++
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\cpp.xml"
@@ -32,27 +32,27 @@ SectionGroup "Auto-completion Files" autoCompletionComponent
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\java.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "C#" C#
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\cs.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "HTML" HTML
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\html.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "RC" RC
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\rc.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "SQL" SQL
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\sql.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "PHP" PHP
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\php.xml"
@@ -72,7 +72,7 @@ SectionGroup "Auto-completion Files" autoCompletionComponent
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\perl.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "JavaScript" JavaScript
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\javascript.xml"
@@ -82,37 +82,37 @@ SectionGroup "Auto-completion Files" autoCompletionComponent
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\python.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "ActionScript" ActionScript
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\actionscript.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "LISP" LISP
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\lisp.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "VHDL" VHDL
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\vhdl.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "TeX" TeX
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\tex.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "DocBook" DocBook
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\xml.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "NSIS" NSIS
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\nsis.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "CMAKE" CMAKE
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\cmake.xml"
@@ -122,7 +122,7 @@ SectionGroup "Auto-completion Files" autoCompletionComponent
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\batch.xml"
 	${MementoSectionEnd}
-	
+
 	${MementoSection} "CoffeeScript" CoffeeScript
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\coffee.xml"
@@ -147,6 +147,47 @@ SectionGroup "Auto-completion Files" autoCompletionComponent
 		SetOutPath "$INSTDIR\autoCompletion"
 		File ".\APIs\cobol.xml"
 	${MementoSectionEnd}
+
+	${MementoSection} "TypeScript" TypeScript
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\typescript.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "PowerShell" PowerShell
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\powershell.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "GDScript" GDScript
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\gdscript.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "Go" Go
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\go.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "Raku" Raku
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\raku.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "SAS" SAS
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\sas.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "Rust" Rust
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\rust.xml"
+	${MementoSectionEnd}
+
+	${MementoSection} "D" D
+		SetOutPath "$INSTDIR\autoCompletion"
+		File ".\APIs\d.xml"
+	${MementoSectionEnd}
+
 SectionGroupEnd
 
 
@@ -158,16 +199,16 @@ SectionGroup un.autoCompletionComponent
 
 	Section un.CSS
 		Delete "$INSTDIR\autoCompletion\css.xml"
-	SectionEnd	
-	
+	SectionEnd
+
 	Section un.HTML
 		Delete "$INSTDIR\autoCompletion\html.xml"
 	SectionEnd
-	
+
 	Section un.SQL
 		Delete "$INSTDIR\autoCompletion\sql.xml"
 	SectionEnd
-	
+
 	Section un.RC
 		Delete "$INSTDIR\autoCompletion\rc.xml"
 	SectionEnd
@@ -183,19 +224,19 @@ SectionGroup un.autoCompletionComponent
 	Section un.C
 		Delete "$INSTDIR\autoCompletion\c.xml"
 	SectionEnd
-	
+
 	Section un.C++
 		Delete "$INSTDIR\autoCompletion\cpp.xml"
 	SectionEnd
-	
+
 	Section un.Java
 		Delete "$INSTDIR\autoCompletion\java.xml"
 	SectionEnd
-	
+
 	Section un.C#
 		Delete "$INSTDIR\autoCompletion\cs.xml"
 	SectionEnd
-	
+
 	Section un.JavaScript
 		Delete "$INSTDIR\autoCompletion\javascript.xml"
 	SectionEnd
@@ -207,27 +248,27 @@ SectionGroup un.autoCompletionComponent
 	Section un.ActionScript
 		Delete "$INSTDIR\autoCompletion\actionscript.xml"
 	SectionEnd
-	
+
 	Section un.LISP
 		Delete "$INSTDIR\autoCompletion\lisp.xml"
 	SectionEnd
-	
+
 	Section un.VHDL
 		Delete "$INSTDIR\autoCompletion\vhdl.xml"
-	SectionEnd	
-	
+	SectionEnd
+
 	Section un.TeX
 		Delete "$INSTDIR\autoCompletion\tex.xml"
 	SectionEnd
-	
+
 	Section un.DocBook
 		Delete "$INSTDIR\autoCompletion\xml.xml"
 	SectionEnd
-	
+
 	Section un.NSIS
 		Delete "$INSTDIR\autoCompletion\nsis.xml"
 	SectionEnd
-	
+
 	Section un.CMAKE
 		Delete "$INSTDIR\autoCompletion\cmake.xml"
 	SectionEnd
@@ -235,7 +276,7 @@ SectionGroup un.autoCompletionComponent
 	Section un.BATCH
 		Delete "$INSTDIR\autoCompletion\batch.xml"
 	SectionEnd
-	
+
 	Section un.CoffeeScript
 		Delete "$INSTDIR\autoCompletion\coffee.xml"
 	SectionEnd
@@ -248,12 +289,44 @@ SectionGroup un.autoCompletionComponent
 		Delete "$INSTDIR\autoCompletion\lua.xml"
 	SectionEnd
 
-	Section un.autoit
+	Section un.AutoIt
 		Delete "$INSTDIR\autoCompletion\autoit.xml"
 	SectionEnd
 
-	Section un.cobol
+	Section un.COBOL
 		Delete "$INSTDIR\autoCompletion\cobol.xml"
+	SectionEnd
+
+	Section un.TypeScript
+		Delete "$INSTDIR\autoCompletion\typescript.xml"
+	SectionEnd
+
+	Section un.PowerShell
+		Delete "$INSTDIR\autoCompletion\powershell.xml"
+	SectionEnd
+
+	Section un.GDScript
+		Delete "$INSTDIR\autoCompletion\gdscript.xml"
+	SectionEnd
+
+	Section un.Go
+		Delete "$INSTDIR\autoCompletion\go.xml"
+	SectionEnd
+
+	Section un.Raku
+		Delete "$INSTDIR\autoCompletion\raku.xml"
+	SectionEnd
+
+	Section un.SAS
+		Delete "$INSTDIR\autoCompletion\sas.xml"
+	SectionEnd
+	
+	Section un.Rust
+		Delete "$INSTDIR\autoCompletion\rust.xml"
+	SectionEnd
+
+	Section un.D
+		Delete "$INSTDIR\autoCompletion\d.xml"
 	SectionEnd
 
 SectionGroupEnd

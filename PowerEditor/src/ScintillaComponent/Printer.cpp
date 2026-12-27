@@ -17,9 +17,11 @@
 
 #include "Printer.h"
 #include "RunDlg.h"
-//#include "Parameters.h"
+#include "localization.h"
 
-void replaceStr(generic_string & str, generic_string str2BeReplaced, generic_string replacement)
+using namespace std;
+
+void replaceStr(wstring & str, wstring str2BeReplaced, wstring replacement)
 {
 	size_t pos = str.find(str2BeReplaced);
 
@@ -27,7 +29,7 @@ void replaceStr(generic_string & str, generic_string str2BeReplaced, generic_str
 		str.replace(pos, str2BeReplaced.length(), replacement);
 }
 
-void Printer::init(HINSTANCE hInst, HWND hwnd, ScintillaEditView *pSEView, bool showDialog, int startPos, int endPos, bool isRTL)
+void Printer::init(HINSTANCE hInst, HWND hwnd, ScintillaEditView *pSEView, bool showDialog, size_t startPos, size_t endPos, bool isRTL)
 {
 	_pSEView = pSEView;
 	_startPos = startPos;
@@ -67,19 +69,15 @@ void Printer::init(HINSTANCE hInst, HWND hwnd, ScintillaEditView *pSEView, bool 
 
 
 size_t Printer::doPrint(bool justDoIt)
-{/*
-	if (!::PrintDlg(&_pdlg))
-			return 0;
-*/
-
+{
 	const NppGUI & nppGUI = (NppParameters::getInstance()).getNppGUI();
 
-	POINT ptPage;
-	POINT ptDpi;
+	POINT ptPage{};
+	POINT ptDpi{};
 
-	RECT rectMargins;
-	RECT rectPhysMargins;
-	RECT userMargins;
+	RECT rectMargins{};
+	RECT rectPhysMargins{};
+	RECT userMargins{};
 
 	// Get printer resolution
 	ptDpi.x = GetDeviceCaps(_pdlg.hDC, LOGPIXELSX);    // dpi in X direction
@@ -111,10 +109,10 @@ size_t Printer::doPrint(bool justDoIt)
 		userMargins.right  = MulDiv(nppGUI._printSettings._marge.right*100, ptDpi.x, 2540);
 		userMargins.bottom  = MulDiv(nppGUI._printSettings._marge.bottom*100, ptDpi.y, 2540);
 	
-		rectMargins.left	= max(rectPhysMargins.left, userMargins.left);
-		rectMargins.top		= max(rectPhysMargins.top, userMargins.top);
-		rectMargins.right	= max(rectPhysMargins.right, userMargins.right);
-		rectMargins.bottom	= max(rectPhysMargins.bottom, userMargins.bottom);
+		rectMargins.left	= std::max<LONG>(rectPhysMargins.left, userMargins.left);
+		rectMargins.top		= std::max<LONG>(rectPhysMargins.top, userMargins.top);
+		rectMargins.right	= std::max<LONG>(rectPhysMargins.right, userMargins.right);
+		rectMargins.bottom	= std::max<LONG>(rectPhysMargins.bottom, userMargins.bottom);
 	}
 	else
 	{
@@ -130,12 +128,12 @@ size_t Printer::doPrint(bool justDoIt)
 	// Convert page size to logical units and we're done!
 	DPtoLP(_pdlg.hDC, &ptPage, 1);
 
-	TEXTMETRIC tm;
+	TEXTMETRIC tm{};
 
 	int fontSize = nppGUI._printSettings._headerFontSize?nppGUI._printSettings._headerFontSize:9;
 	int fontWeight = (nppGUI._printSettings._headerFontStyle & FONTSTYLE_BOLD) ? FW_BOLD : FW_NORMAL;
 	int isFontItalic = (nppGUI._printSettings._headerFontStyle & FONTSTYLE_ITALIC) ? TRUE : FALSE;
-	const TCHAR *fontFace = (nppGUI._printSettings._headerFontName != TEXT(""))?nppGUI._printSettings._headerFontName.c_str():TEXT("Arial");
+	const wchar_t *fontFace = (nppGUI._printSettings._headerFontName != L"")?nppGUI._printSettings._headerFontName.c_str():L"Arial";
 
 	int headerLineHeight = ::MulDiv(fontSize, ptDpi.y, 72);
 
@@ -155,7 +153,7 @@ size_t Printer::doPrint(bool justDoIt)
 	fontSize = nppGUI._printSettings._footerFontSize?nppGUI._printSettings._footerFontSize:9;
 	fontWeight = (nppGUI._printSettings._footerFontStyle & FONTSTYLE_BOLD) ? FW_BOLD : FW_NORMAL;
 	isFontItalic = (nppGUI._printSettings._footerFontStyle & FONTSTYLE_ITALIC) ? TRUE : FALSE;
-	fontFace = (nppGUI._printSettings._footerFontName != TEXT(""))?nppGUI._printSettings._footerFontName.c_str():TEXT("Arial");
+	fontFace = (nppGUI._printSettings._footerFontName != L"")?nppGUI._printSettings._footerFontName.c_str():L"Arial";
 
 	int footerLineHeight = ::MulDiv(fontSize, ptDpi.y, 72);
 	HFONT fontFooter = ::CreateFont(footerLineHeight,
@@ -176,23 +174,28 @@ size_t Printer::doPrint(bool justDoIt)
 	int printMarge = tm.tmHeight + tm.tmExternalLeading;
 	printMarge = printMarge + printMarge / 2;
 
-	DOCINFO docInfo;
+	DOCINFO docInfo{};
 	docInfo.cbSize = sizeof(DOCINFO);
 	docInfo.fwType = 0;
 	docInfo.lpszDocName = _pSEView->getCurrentBuffer()->getFullPathName();
 	docInfo.lpszOutput = NULL;
 	docInfo.lpszDatatype = NULL;
 
-	if (::StartDoc(_pdlg.hDC, &docInfo) < 0) 
+	if (::StartDoc(_pdlg.hDC, &docInfo) < 0)
 	{
-		MessageBox(NULL, TEXT("Can not start printer document."), 0, MB_OK);
+		NativeLangSpeaker* pNativeSpeaker = NppParameters::getInstance().getNativeLangSpeaker();
+		pNativeSpeaker->messageBox("PrintError",
+			nullptr,
+			L"Cannot start printer document.",
+			L"",
+			MB_OK);
 		return 0;
 	}
 	
 	// By default, we will print all the document
-	long lengthPrinted = 0;
-	long lengthDoc = _pSEView->getCurrentDocLen();
-	long lengthDocMax = lengthDoc;
+	size_t lengthPrinted = 0;
+	size_t lengthDoc = _pSEView->getCurrentDocLen();
+	size_t lengthDocMax = lengthDoc;
 
 	// In the case that the print dialog was launched and that there's a range of selection
 	// We print the range of selection
@@ -200,22 +203,20 @@ size_t Printer::doPrint(bool justDoIt)
 	{
 		if (_startPos > _endPos) 
 		{
-			lengthPrinted = static_cast<long>(_endPos);
-			lengthDoc = static_cast<long>(_startPos);
+			lengthPrinted = _endPos;
+			lengthDoc = _startPos;
 		}
 		else 
 		{
-			lengthPrinted = static_cast<long>(_startPos);
-			lengthDoc = static_cast<long>(_endPos);
+			lengthPrinted = _startPos;
+			lengthDoc = _endPos;
 		}
 
-		if (lengthPrinted < 0)
-			lengthPrinted = 0;
 		if (lengthDoc > lengthDocMax)
 			lengthDoc = lengthDocMax;
 	}
 
-	NPP_RangeToFormat frPrint;
+	NPP_RangeToFormat frPrint{};
 	frPrint.hdc = _pdlg.hDC;
 	frPrint.hdcTarget = _pdlg.hDC;
 	frPrint.rc.left = rectMargins.left - rectPhysMargins.left;
@@ -233,24 +234,24 @@ size_t Printer::doPrint(bool justDoIt)
 	frPrint.rc.right -= printMarge;
 
 	const int headerSize = 256;
-	TCHAR headerL[headerSize] = TEXT("");
-	TCHAR headerM[headerSize] = TEXT("");
-	TCHAR headerR[headerSize] = TEXT("");
-	TCHAR footerL[headerSize] = TEXT("");
-	TCHAR footerM[headerSize] = TEXT("");
-	TCHAR footerR[headerSize] = TEXT("");
+	wchar_t headerL[headerSize] = L"";
+	wchar_t headerM[headerSize] = L"";
+	wchar_t headerR[headerSize] = L"";
+	wchar_t footerL[headerSize] = L"";
+	wchar_t footerM[headerSize] = L"";
+	wchar_t footerR[headerSize] = L"";
 	
 
-	const TCHAR shortDateVar[] = TEXT("$(SHORT_DATE)");
-	const TCHAR longDateVar[] = TEXT("$(LONG_DATE)");
-	const TCHAR timeVar[] = TEXT("$(TIME)");
+	const wchar_t shortDateVar[] = L"$(SHORT_DATE)";
+	const wchar_t longDateVar[] = L"$(LONG_DATE)";
+	const wchar_t timeVar[] = L"$(TIME)";
 
 	const int bufferSize = 64;
-	TCHAR shortDate[bufferSize];
-	TCHAR longDate[bufferSize];
-	TCHAR time[bufferSize];
+	wchar_t shortDate[bufferSize];
+	wchar_t longDate[bufferSize];
+	wchar_t time[bufferSize];
 
-	SYSTEMTIME st;
+	SYSTEMTIME st{};
 	::GetLocalTime(&st);
 	::GetDateFormat(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, shortDate, bufferSize);
 	::GetDateFormat(LOCALE_USER_DEFAULT, DATE_LONGDATE, &st, NULL, longDate, bufferSize);
@@ -260,8 +261,8 @@ size_t Printer::doPrint(bool justDoIt)
 	{
 		frPrint.rc.top += headerLineHeight + headerLineHeight / 2;
 
-		generic_string headerLeftPart = nppGUI._printSettings._headerLeft;
-		if (headerLeftPart != TEXT(""))
+		wstring headerLeftPart = nppGUI._printSettings._headerLeft;
+		if (headerLeftPart != L"")
 		{
 			replaceStr(headerLeftPart, shortDateVar, shortDate);
 			replaceStr(headerLeftPart, longDateVar, longDate);
@@ -269,8 +270,8 @@ size_t Printer::doPrint(bool justDoIt)
 			expandNppEnvironmentStrs(headerLeftPart.c_str(), headerL, headerSize, _pdlg.hwndOwner);
 		}
 
-		generic_string headerMiddlePart = nppGUI._printSettings._headerMiddle;
-		if (headerMiddlePart != TEXT(""))
+		wstring headerMiddlePart = nppGUI._printSettings._headerMiddle;
+		if (headerMiddlePart != L"")
 		{
 			replaceStr(headerMiddlePart, shortDateVar, shortDate);
 			replaceStr(headerMiddlePart, longDateVar, longDate);
@@ -278,8 +279,8 @@ size_t Printer::doPrint(bool justDoIt)
 			expandNppEnvironmentStrs(headerMiddlePart.c_str(), headerM, headerSize, _pdlg.hwndOwner);
 		}
 
-		generic_string headerRightPart = nppGUI._printSettings._headerRight;
-		if (headerRightPart != TEXT(""))
+		wstring headerRightPart = nppGUI._printSettings._headerRight;
+		if (headerRightPart != L"")
 		{
 			replaceStr(headerRightPart, shortDateVar, shortDate);
 			replaceStr(headerRightPart, longDateVar, longDate);
@@ -293,8 +294,8 @@ size_t Printer::doPrint(bool justDoIt)
 	{
 		frPrint.rc.bottom -= footerLineHeight + footerLineHeight / 2;
 
-		generic_string footerLeftPart = nppGUI._printSettings._footerLeft;
-		if (footerLeftPart != TEXT(""))
+		wstring footerLeftPart = nppGUI._printSettings._footerLeft;
+		if (footerLeftPart != L"")
 		{
 			replaceStr(footerLeftPart, shortDateVar, shortDate);
 			replaceStr(footerLeftPart, longDateVar, longDate);
@@ -302,8 +303,8 @@ size_t Printer::doPrint(bool justDoIt)
 			expandNppEnvironmentStrs(footerLeftPart.c_str(), footerL, headerSize, _pdlg.hwndOwner);
 		}
 
-		generic_string footerMiddlePart = nppGUI._printSettings._footerMiddle;
-		if (footerMiddlePart != TEXT(""))
+		wstring footerMiddlePart = nppGUI._printSettings._footerMiddle;
+		if (footerMiddlePart != L"")
 		{
 			replaceStr(footerMiddlePart, shortDateVar, shortDate);
 			replaceStr(footerMiddlePart, longDateVar, longDate);
@@ -311,8 +312,8 @@ size_t Printer::doPrint(bool justDoIt)
 			expandNppEnvironmentStrs(footerMiddlePart.c_str(), footerM, headerSize, _pdlg.hwndOwner);
 		}
 
-		generic_string footerRightPart = nppGUI._printSettings._footerRight;
-		if (footerRightPart != TEXT(""))
+		wstring footerRightPart = nppGUI._printSettings._footerRight;
+		if (footerRightPart != L"")
 		{
 			replaceStr(footerRightPart, shortDateVar, shortDate);
 			replaceStr(footerRightPart, longDateVar, longDate);
@@ -322,24 +323,24 @@ size_t Printer::doPrint(bool justDoIt)
 	}
 
 	
-	bool isShown = _pSEView->hasMarginShowed(ScintillaEditView::_SC_MARGE_LINENUMBER);
+	bool isShown = _pSEView->hasMarginShown(ScintillaEditView::_SC_MARGE_LINENUMBER);
 	if (!nppGUI._printSettings._printLineNumber)
 		_pSEView->showMargin(ScintillaEditView::_SC_MARGE_LINENUMBER, false);
 
-	size_t pageNum = 1;
-	const TCHAR pageVar[] = TEXT("$(CURRENT_PRINTING_PAGE)");
+	int pageNum = 1;
+	const wchar_t pageVar[] = L"$(CURRENT_PRINTING_PAGE)";
 
 	_pSEView->execute(SCI_SETPRINTCOLOURMODE, nppGUI._printSettings._printOption); // setting mode once is enough
 	while (lengthPrinted < lengthDoc) 
 	{
 		bool printPage = (!(_pdlg.Flags & PD_PAGENUMS) ||
-		             (pageNum >= _pdlg.nFromPage) && (pageNum <= _pdlg.nToPage));
-					 
-		if (!justDoIt)
-			printPage = false;		 
+					((pageNum >= _pdlg.nFromPage) && (pageNum <= _pdlg.nToPage)));
 
-		TCHAR pageString[32];
-		wsprintf(pageString, TEXT("%0d"), pageNum);
+		if (!justDoIt)
+			printPage = false;
+
+		wchar_t pageString[32]{};
+		wsprintf(pageString, L"%0d", pageNum);
 		
 		if (printPage) 
 		{
@@ -358,12 +359,12 @@ size_t Printer::doPrint(bool justDoIt)
 				rcw.bottom = rcw.top + headerLineHeight;
 
 
-				SIZE size;
+				SIZE size{};
 				
 				// Left part
 				if (headerL[0] != '\0')
 				{
-					generic_string headerLeft(headerL);
+					wstring headerLeft(headerL);
 					size_t pos = headerLeft.find(pageVar);
 
 					if (pos != headerLeft.npos)
@@ -376,7 +377,7 @@ size_t Printer::doPrint(bool justDoIt)
 				// Middle part
 				if (headerM[0] != '\0')
 				{
-					generic_string headerMiddle(headerM);
+					wstring headerMiddle(headerM);
 					size_t pos = headerMiddle.find(pageVar);
 					if (pos != headerMiddle.npos)
 						headerMiddle.replace(pos, lstrlen(pageVar), pageString);
@@ -388,7 +389,7 @@ size_t Printer::doPrint(bool justDoIt)
 				// Right part
 				if (headerR[0] != '\0')
 				{
-					generic_string headerRight(headerR);
+					wstring headerRight(headerR);
 					size_t pos = headerRight.find(pageVar);
 					if (pos != headerRight.npos)
 						headerRight.replace(pos, lstrlen(pageVar), pageString);
@@ -408,9 +409,30 @@ size_t Printer::doPrint(bool justDoIt)
 			}
 		}
 		
-		frPrint.chrg.cpMin = lengthPrinted;
-		frPrint.chrg.cpMax = lengthDoc;
-		lengthPrinted = long(_pSEView->execute(SCI_FORMATRANGE, printPage, reinterpret_cast<LPARAM>(&frPrint)));
+		frPrint.chrg.cpMin = static_cast<Sci_Position>(lengthPrinted);
+		frPrint.chrg.cpMax = static_cast<Sci_Position>(lengthDoc);
+		Sci_Position foundFormFeed = -1;
+		if (nppGUI._printSettings._printFormFeedPageBreak) 
+		{
+			// look for form feed: if found, stop current page just before the FF (though scintilla will continue through the EOL if one comes immediately after FF)
+			Sci_TextToFindFull ttf;
+			ttf.chrg = frPrint.chrg;
+			ttf.lpstrText = "\f";	// null terminated formfeed
+			foundFormFeed = static_cast<Sci_Position>(_pSEView->execute(SCI_FINDTEXTFULL, static_cast<WPARAM>(SCFIND_NONE), reinterpret_cast<LPARAM>(&ttf)));
+			// if FF is found, then stop the current page just before the FF by changing cpMax
+			if (foundFormFeed > 0)
+				frPrint.chrg.cpMax = foundFormFeed - 1;	// stop the current page just before the FF
+			else if (foundFormFeed == 0)
+				frPrint.chrg.cpMax = 0;	// but if FF was the first character, then just stop at that character (cannot stop before 0)
+		}
+
+		// actually send this page to Scintilla's print-page fomatter, whether or not FF is found
+		lengthPrinted = _pSEView->execute(SCI_FORMATRANGEFULL, printPage, reinterpret_cast<LPARAM>(&frPrint));
+
+		// if FF was found, _after_ we've done the print-formatting for the current page, make sure that the start of the _next_ page is after this FF
+		//		(without this increment by 1, it will just print the same FF inifintitely)
+		if ((foundFormFeed != -1) && (static_cast<Sci_Position>(lengthPrinted) <= foundFormFeed))
+			lengthPrinted = foundFormFeed + 1;
 
 		if (printPage) 
 		{
@@ -425,12 +447,12 @@ size_t Printer::doPrint(bool justDoIt)
 				RECT rcw = {frPrint.rc.left, frPrint.rc.bottom + footerLineHeight / 2,
 					        frPrint.rc.right, frPrint.rc.bottom + footerLineHeight + footerLineHeight / 2};
 
-				SIZE size;
+				SIZE size{};
 				
 				// Left part
 				if (footerL[0] != '\0')
 				{
-					generic_string footerLeft(footerL);
+					wstring footerLeft(footerL);
 					size_t pos = footerLeft.find(pageVar);
 					if (pos != footerLeft.npos)
 						footerLeft.replace(pos, lstrlen(pageVar), pageString);
@@ -442,7 +464,7 @@ size_t Printer::doPrint(bool justDoIt)
 				// Middle part
 				if (footerM[0] != '\0')
 				{
-					generic_string footerMiddle(footerM);
+					wstring footerMiddle(footerM);
 					size_t pos = footerMiddle.find(pageVar);
 					if (pos != footerMiddle.npos)
 						footerMiddle.replace(pos, lstrlen(pageVar), pageString);
@@ -454,7 +476,7 @@ size_t Printer::doPrint(bool justDoIt)
 				// Right part
 				if (footerR[0] != '\0')
 				{
-					generic_string footerRight(footerR);
+					wstring footerRight(footerR);
 					size_t pos = footerRight.find(pageVar);
 					if (pos != footerRight.npos)
 						footerRight.replace(pos, lstrlen(pageVar), pageString);
@@ -485,7 +507,7 @@ size_t Printer::doPrint(bool justDoIt)
 	if (!nppGUI._printSettings._printLineNumber)
 		_pSEView->showMargin(ScintillaEditView::_SC_MARGE_LINENUMBER, isShown);
 
-	_pSEView->execute(SCI_FORMATRANGE, FALSE, 0);
+	_pSEView->execute(SCI_FORMATRANGEFULL, FALSE, 0);
 	::EndDoc(_pdlg.hDC);
 	::DeleteDC(_pdlg.hDC);
 
@@ -495,7 +517,7 @@ size_t Printer::doPrint(bool justDoIt)
 	if (fontFooter)
 		::DeleteObject(fontFooter);
 
-	return (pageNum - 1);
+	return (static_cast<size_t>(pageNum) - 1);
 }
 
 

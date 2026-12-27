@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
-//#define VerifySignedLibrary_DISABLE_REVOCATION_CHECK "Dont check certificat revocation"
+//#define VerifySignedLibrary_DISABLE_REVOCATION_CHECK "Don't check certificat revocation"
 
 /*
 * Verifies an Authenticde DLL signature and ownership
@@ -49,30 +49,36 @@
 #include <vector>
 
 enum SecurityMode { sm_certif = 0, sm_sha256 = 1 };
-enum NppModule { nm_scilexer = 0, nm_gup = 1, nm_pluginList = 2 };
+enum NppModule { nm_gup = 1, nm_pluginList = 2 };
 
-class SecurityGard final
+class SecurityGuard final
 {
 public:
-	SecurityGard();
+	SecurityGuard();
+
 	bool checkModule(const std::wstring& filePath, NppModule module2check);
+
+	std::wstring signer_display_name() const { return _signer_display_name; }
+	std::wstring signer_subject() const { return _signer_subject; }
+	std::wstring signer_key_id() const { return _signer_key_id; }
+
 
 private:
 	// SHA256
 	static SecurityMode _securityMode;
-	std::vector<std::wstring> _scilexerSha256;
 	std::vector<std::wstring> _gupSha256;
 	std::vector<std::wstring> _pluginListSha256;
 
-	bool checkSha256(const std::wstring& filePath, NppModule module2check);
+	bool checkSha256(const std::wstring& filePath, NppModule module2check) const;
 
 	// Code signing certificate
-	std::wstring _signer_display_name = TEXT("Notepad++");
-	std::wstring _signer_subject = TEXT("C=FR, S=Ile-de-France, L=Saint Cloud, O=\"Notepad++\", CN=\"Notepad++\"");
-	std::wstring _signer_key_id = TEXT("ED255D9151912E40DF048A56288E969A8D0DAFA3");
-	bool _doCheckRevocation = false;
-	bool _doCheckChainOfTrust = false;
+	std::wstring _signer_display_name = L"NOTEPAD++";
+	std::wstring _signer_subject = L"C=FR, S=Île-de-France, L=Paris, O=\"NOTEPAD++\", CN=\"NOTEPAD++\", E=don.h@free.fr";
+	std::wstring _signer_key_id = L"CC0D94922CDA3A18A7D286138525AF9C3942E9E7"; //=> Should be UPPERCASE
 
-	bool verifySignedLibrary(const std::wstring& filepath, NppModule module2check);
+	bool _doCheckRevocation = false;
+	bool _doCheckChainOfTrust = true;
+
+	bool verifySignedBinary(const std::wstring& filepath) const;
 };
 

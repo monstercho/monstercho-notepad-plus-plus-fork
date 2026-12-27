@@ -17,19 +17,32 @@
 
 #pragma once
 
-#include "resource.h"
-#include "Parameters.h"
-#include "PluginInterface.h"
-#include "IDAllocator.h"
+#include <windows.h>
 
-typedef BOOL (__cdecl * PFUNCISUNICODE)();
+#include <algorithm>
+#include <cwchar>
+#include <exception>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <Scintilla.h>
+
+#include "Common.h"
+#include "IDAllocator.h"
+#include "NppDarkMode.h"
+#include "PluginInterface.h"
+#include "resource.h"
+
+using PFUNCISUNICODE = BOOL (__cdecl*)();
+class PluginViewList;
 
 struct PluginCommand
 {
-	generic_string _pluginName;
-	int _funcID;
-	PFUNCPLUGINCMD _pFunc;
-	PluginCommand(const TCHAR *pluginName, int funcID, PFUNCPLUGINCMD pFunc): _funcID(funcID), _pFunc(pFunc), _pluginName(pluginName){};
+	std::wstring _pluginName;
+	int _funcID = 0;
+	PFUNCPLUGINCMD _pFunc = nullptr;
+	PluginCommand(const wchar_t* pluginName, int funcID, PFUNCPLUGINCMD pFunc): _pluginName(pluginName), _funcID(funcID), _pFunc(pFunc) {}
 };
 
 struct PluginInfo
@@ -56,16 +69,19 @@ struct PluginInfo
 
 	FuncItem *_funcItems = nullptr;
 	int _nbFuncItem = 0;
-	generic_string _moduleName;
-	generic_string _funcName;
+	std::wstring _moduleName;
+	std::wstring _funcName;
 };
 
 struct LoadedDllInfo
 {
-	generic_string _fullFilePath;
-	generic_string _fileName;
+	std::wstring _fullFilePath;
+	std::wstring _fileName;
+	std::wstring _displayName; // the plugin module's name, without '.dll'
 
-	LoadedDllInfo(const generic_string & fullFilePath, const generic_string & fileName) : _fullFilePath(fullFilePath), _fileName(fileName) {};
+	LoadedDllInfo(const std::wstring& fullFilePath, const std::wstring& fileName)
+		: _fullFilePath(fullFilePath), _fileName(fileName), _displayName(fileName.substr(0, fileName.find_last_of('.')))
+	{}
 };
 
 class PluginsManager
@@ -73,33 +89,24 @@ class PluginsManager
 friend class PluginsAdminDlg;
 public:
 	PluginsManager() : _dynamicIDAlloc(ID_PLUGINS_CMD_DYNAMIC, ID_PLUGINS_CMD_DYNAMIC_LIMIT),
-					   _markerAlloc(MARKER_PLUGINS, MARKER_PLUGINS_LIMIT)	{}
-	~PluginsManager()
-	{
-		for (size_t i = 0, len = _pluginInfos.size(); i < len; ++i)
-			delete _pluginInfos[i];
-
-		if (_hPluginsMenu)
-			DestroyMenu(_hPluginsMenu);
-	}
+					   _markerAlloc(MARKER_PLUGINS, MARKER_PLUGINS_LIMIT),
+					   _indicatorAlloc(INDICATOR_PLUGINS, INDICATOR_PLUGINS_LIMIT + 1)	{}
+	~PluginsManager() = default;
 
 	void init(const NppData & nppData)
 	{
 		_nppData = nppData;
 	}
 
-    int loadPlugin(const TCHAR *pluginFilePath);
-	bool loadPluginsV2(const TCHAR *dir = NULL);
-
-    bool unloadPlugin(int index, HWND nppHandle);
+	bool loadPlugins(const wchar_t* dir = nullptr, const PluginViewList* pluginUpdateInfoList = nullptr, PluginViewList* pluginIncompatibleList = nullptr);
 
 	void runPluginCommand(size_t i);
-	void runPluginCommand(const TCHAR *pluginName, int commandID);
+	void runPluginCommand(const wchar_t *pluginName, int commandID);
 
-    void addInMenuFromPMIndex(int i);
-	HMENU setMenu(HMENU hMenu, const TCHAR *menuName, bool enablePluginAdmin = false);
-	bool getShortcutByCmdID(int cmdID, ShortcutKey *sk);
-	bool removeShortcutByCmdID(int cmdID);
+	void addInMenuFromPMIndex(int i);
+	HMENU initMenu(HMENU hMenu, bool enablePluginAdmin = false);
+	static bool getShortcutByCmdID(int cmdID, ShortcutKey* sk);
+	static bool removeShortcutByCmdID(int cmdID);
 
 	void notify(size_t indexPluginInfo, const SCNotification *notification); // to a plugin
 	void notify(const SCNotification *notification); // broadcast
@@ -109,60 +116,52 @@ public:
 	HMENU getMenuHandle() const { return _hPluginsMenu; }
 
 	void disable() {_isDisabled = true;}
-	bool hasPlugins() {return (_pluginInfos.size()!= 0);}
+	bool hasPlugins() const { return (_pluginInfos.size()!= 0); }
 
 	bool allocateCmdID(int numberRequired, int *start);
-	bool inDynamicRange(int id) { return _dynamicIDAlloc.isInRange(id); }
+	bool inDynamicRange(int id) const { return _dynamicIDAlloc.isInRange(id); }
 
-	bool allocateMarker(int numberRequired, int *start);
-	generic_string getLoadedPluginNames() const;
+	bool allocateMarker(int numberRequired, int* start);
+	bool allocateIndicator(int numberRequired, int* start);
+	std::wstring getLoadedPluginNames() const;
 
 private:
 	NppData _nppData;
 	HMENU _hPluginsMenu = NULL;
 
-	std::vector<PluginInfo *> _pluginInfos;
+	std::vector<std::unique_ptr<PluginInfo>> _pluginInfos;
 	std::vector<PluginCommand> _pluginsCommands;
 	std::vector<LoadedDllInfo> _loadedDlls;
 	bool _isDisabled = false;
 	IDAllocator _dynamicIDAlloc;
 	IDAllocator _markerAlloc;
+	IDAllocator _indicatorAlloc;
 	bool _noMoreNotification = false;
 
-	void pluginCrashAlert(const TCHAR *pluginName, const TCHAR *funcSignature)
-	{
-		generic_string msg = pluginName;
-		msg += TEXT(" just crashed in\r");
+	int loadPluginFromPath(const wchar_t* pluginFilePath);
+
+	static void pluginCrashAlert(const wchar_t* pluginName, const wchar_t* funcSignature) {
+		std::wstring msg = pluginName;
+		msg += L" just crashed in\r";
 		msg += funcSignature;
-		::MessageBox(NULL, msg.c_str(), TEXT("Plugin Crash"), MB_OK|MB_ICONSTOP);
+		NppDarkMode::darkMessageBoxW(nullptr, msg.c_str(), L"Plugin Crash", MB_OK | MB_ICONSTOP);
 	}
 
-	void pluginExceptionAlert(const TCHAR *pluginName, const std::exception& e)
-	{
-		generic_string msg = TEXT("An exception occurred due to plugin: ");
+	static void pluginExceptionAlert(const wchar_t* pluginName, const std::exception& e) {
+		std::wstring msg = L"An exception occurred due to plugin: ";
 		msg += pluginName;
-		msg += TEXT("\r\n\r\nException reason: ");
-		msg += s2ws(e.what());
+		msg += L"\r\n\r\nException reason: ";
+		msg += string2wstring(e.what(), CP_UTF8);
 
-		::MessageBox(NULL, msg.c_str(), TEXT("Plugin Exception"), MB_OK);
+		NppDarkMode::darkMessageBoxW(nullptr, msg.c_str(), L"Plugin Exception", MB_OK);
 	}
 
-	bool isInLoadedDlls(const TCHAR *fn) const
-	{
-		for (size_t i = 0; i < _loadedDlls.size(); ++i)
-			if (generic_stricmp(fn, _loadedDlls[i]._fileName.c_str()) == 0)
-				return true;
-		return false;
+	bool isInLoadedDlls(const wchar_t* fn) const {
+		return std::any_of(_loadedDlls.begin(), _loadedDlls.end(),
+			[&fn](const auto& dll) { return ::_wcsicmp(fn, dll._fileName.c_str()) == 0; });
 	}
 
-	void addInLoadedDlls(const TCHAR *fullPath, const TCHAR *fn) {
+	void addInLoadedDlls(const wchar_t *fullPath, const wchar_t *fn) {
 		_loadedDlls.push_back(LoadedDllInfo(fullPath, fn));
 	}
 };
-
-#define EXT_LEXER_DECL __stdcall
-
-// External Lexer function definitions...
-typedef int (EXT_LEXER_DECL *GetLexerCountFn)();
-typedef void (EXT_LEXER_DECL *GetLexerNameFn)(unsigned int Index, char *name, int buflength);
-typedef void (EXT_LEXER_DECL *GetLexerStatusTextFn)(unsigned int Index, TCHAR *desc, int buflength);

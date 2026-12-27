@@ -1,22 +1,8 @@
-Main Changes in This Notepad++ Fork
------------------------------------
-- **Tabs use standard visual style.** Downsides: no **multi-line** and **vertical** tabs; no **close** button in tabs (use middle mouse button instead). 
-- **Support for pinned tabs.** Pinned tabs cannot be closed and show only the first filename char as tab title. Pin/unpin from tab context menu (right click on the tab).
-- **Show file type icons in tabs.** Used only when tab is in 'saved' state. Downside: disabled alternative icons setting.
-
-Build `notepad++.exe`:
-----------------------
- 1. Open [`PowerEditor\visual.net\notepadPlus.vcxproj`](https://github.com/notepad-plus-plus/notepad-plus-plus/blob/master/PowerEditor/visual.net/notepadPlus.vcxproj)
- 2. Select a solution configuration (debug or release) and a solution platform (x64 or x32)
- 3. Build Notepad++ like a normal Visual Studio project.
-
-
 What is Notepad++ ?
 ===================
 
-[![GitHub release](https://img.shields.io/github/release/notepad-plus-plus/notepad-plus-plus.svg)](../../releases/latest)
-&nbsp;&nbsp;&nbsp;&nbsp;[![Appveyor build status](https://ci.appveyor.com/api/projects/status/github/notepad-plus-plus/notepad-plus-plus?branch=master&svg=true)](https://ci.appveyor.com/project/donho/notepad-plus-plus)
-&nbsp;&nbsp;&nbsp;&nbsp;[![Join the disscussions at https://community.notepad-plus-plus.org/](https://notepad-plus-plus.org/assets/images/NppCommunityBadge.svg)](https://community.notepad-plus-plus.org/)
+[![GitHub release](https://img.shields.io/github/release/notepad-plus-plus/notepad-plus-plus.svg)](../../releases/latest)&nbsp;&nbsp;&nbsp;&nbsp;[![Build Status](https://img.shields.io/github/actions/workflow/status/notepad-plus-plus/notepad-plus-plus/CI_build.yml)](https://github.com/notepad-plus-plus/notepad-plus-plus/actions/workflows/CI_build.yml)
+&nbsp;&nbsp;&nbsp;&nbsp;[![Join the discussions at https://community.notepad-plus-plus.org/](https://notepad-plus-plus.org/assets/images/NppCommunityBadge.svg)](https://community.notepad-plus-plus.org/)
 
 Notepad++ is a free (free as in both "free speech" and "free beer") source code
 editor and Notepad replacement that supports several programming languages and
@@ -25,8 +11,9 @@ natural languages. Running in the MS Windows environment, its use is governed by
 
 See the [Notepad++ official site](https://notepad-plus-plus.org/) for more information.
 
-Notepad++ Release Key
----------------------
+
+Notepad++ GPG Release Key
+-------------------------
 _Since the release of version 7.6.5 Notepad++ is signed using GPG with the following key:_
 
 - **Signer:** Notepad++
@@ -35,7 +22,7 @@ _Since the release of version 7.6.5 Notepad++ is signed using GPG with the follo
 - **Key fingerprint:** 14BC E436 2749 B2B5 1F8C 7122 6C42 9F1D 8D84 F46E
 - **Key type:** RSA 4096/4096
 - **Created:** 2019-03-11
-- **Expiries:** 2024-03-11
+- **Expires:** 2027-03-13
 
 https://github.com/notepad-plus-plus/notepad-plus-plus/blob/master/nppGpgPub.asc
 
@@ -57,7 +44,7 @@ Please follow [build guide](BUILD.md) to build Notepad++ from source.
 Contribution
 ------------
 
-Code contribution is welcome. Here are some [rules](CONTRIBUTING.md) that your should follow to make your contribution accepted easily. 
+Contributions are welcome. Be mindful of our [Contribution Rules](CONTRIBUTING.md) to increase the likelihood of your contribution getting accepted.
 
 [Notepad++ Contributors](https://github.com/notepad-plus-plus/notepad-plus-plus/graphs/contributors)
 

@@ -19,7 +19,7 @@
 
 #include "Position.h"
 
-namespace Scintilla {
+namespace Scintilla::Internal {
 
 class AnsiDocumentIterator
 {
@@ -77,6 +77,8 @@ public:
 	{
 		return charAt(m_pos);
 	}
+
+	AnsiDocumentIterator& operator = (const AnsiDocumentIterator& other) = default;
 
 	AnsiDocumentIterator& operator ++ ()
 	{

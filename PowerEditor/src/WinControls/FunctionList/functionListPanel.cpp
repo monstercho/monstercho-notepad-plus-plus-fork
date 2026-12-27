@@ -14,38 +14,75 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#include "json.hpp"
+
 #include "functionListPanel.h"
-#include "ScintillaEditView.h"
-#include "localization.h"
+
+#include <windows.h>
+
+#include <shlwapi.h>
+
+#include <cstdlib>
+#include <cwchar>
 #include <fstream>
+#include <string>
+
+#include <Scintilla.h>
+#include <json.hpp>
+
+#include "Buffer.h"
+#include "Common.h"
+#include "DockingDlgInterface.h"
+#include "Notepad_plus_msgs.h"
+#include "NppConstants.h"
+#include "NppDarkMode.h"
+#include "Parameters.h"
+#include "ScintillaEditView.h"
+#include "TreeView.h"
+#include "dockingResource.h"
+#include "dpiManagerV2.h"
+#include "functionListPanel_rc.h"
+#include "functionParser.h"
+#include "localization.h"
+#include "menuCmdID.h"
+#include "resource.h"
 
 using nlohmann::json;
 using namespace std;
-
-#define CX_BITMAP         16
-#define CY_BITMAP         16
 
 #define INDEX_ROOT        0
 #define INDEX_NODE        1
 #define INDEX_LEAF        2
 
-#define FL_SORTLOCALNODENAME   "SortTip"
-#define FL_RELOADLOCALNODENAME "ReloadTip"
+#define FL_PREFERENCES_INITIALSORT_ID   1
 
 FunctionListPanel::~FunctionListPanel()
 {
-	for (const auto s : posStrs)
+	for (const auto s : _posStrs)
 	{
 		delete s;
 	}
+
+	if (_hFontSearchEdit != nullptr)
+	{
+		::DeleteObject(_hFontSearchEdit);
+		_hFontSearchEdit = nullptr;
+	}
+
+	for (auto hImgList : _iconListVector)
+	{
+		if (hImgList != nullptr)
+		{
+			::ImageList_Destroy(hImgList);
+		}
+	}
+	_iconListVector.clear();
 }
 
-void FunctionListPanel::addEntry(const TCHAR *nodeName, const TCHAR *displayText, size_t pos)
+void FunctionListPanel::addEntry(const wchar_t *nodeName, const wchar_t *displayText, size_t pos)
 {
 	HTREEITEM itemParent = NULL;
-	TCHAR posStr[32];
-	generic_itoa(static_cast<int32_t>(pos), posStr, 10);
+	std::wstring posStr = std::to_wstring(pos);
+
 	HTREEITEM root = _treeView.getRoot();
 
 	if (nodeName != NULL && *nodeName != '\0')
@@ -53,8 +90,8 @@ void FunctionListPanel::addEntry(const TCHAR *nodeName, const TCHAR *displayText
 		itemParent = _treeView.searchSubItemByName(nodeName, root);
 		if (!itemParent)
 		{
-			generic_string* invalidValueStr = new generic_string(TEXT("-1"));
-			posStrs.push_back(invalidValueStr);
+			wstring* invalidValueStr = new wstring(posStr);
+			_posStrs.push_back(invalidValueStr);
 			LPARAM lParamInvalidPosStr = reinterpret_cast<LPARAM>(invalidValueStr);
 
 			itemParent = _treeView.addItem(nodeName, root, INDEX_NODE, lParamInvalidPosStr);
@@ -63,8 +100,8 @@ void FunctionListPanel::addEntry(const TCHAR *nodeName, const TCHAR *displayText
 	else
 		itemParent = root;
 
-	generic_string* posString = new generic_string(posStr);
-	posStrs.push_back(posString);
+	wstring* posString = new wstring(posStr);
+	_posStrs.push_back(posString);
 	LPARAM lParamPosStr = reinterpret_cast<LPARAM>(posString);
 
 	_treeView.addItem(displayText, itemParent, INDEX_LEAF, lParamPosStr);
@@ -75,100 +112,7 @@ void FunctionListPanel::removeAllEntries()
 	_treeView.removeAllItems();
 }
 
-// bodyOpenSybe mbol & bodyCloseSymbol should be RE
-size_t FunctionListPanel::getBodyClosePos(size_t begin, const TCHAR *bodyOpenSymbol, const TCHAR *bodyCloseSymbol)
-{
-	size_t cntOpen = 1;
-
-	int docLen = (*_ppEditView)->getCurrentDocLen();
-
-	if (begin >= (size_t)docLen)
-		return docLen;
-
-	generic_string exprToSearch = TEXT("(");
-	exprToSearch += bodyOpenSymbol;
-	exprToSearch += TEXT("|");
-	exprToSearch += bodyCloseSymbol;
-	exprToSearch += TEXT(")");
-
-
-	int flags = SCFIND_REGEXP | SCFIND_POSIX;
-
-	(*_ppEditView)->execute(SCI_SETSEARCHFLAGS, flags);
-	int targetStart = (*_ppEditView)->searchInTarget(exprToSearch.c_str(), exprToSearch.length(), begin, docLen);
-	int targetEnd = 0;
-
-	do
-	{
-		if (targetStart >= 0) // found open or close symbol
-		{
-			targetEnd = int((*_ppEditView)->execute(SCI_GETTARGETEND));
-
-			// Now we determinate the symbol (open or close)
-			int tmpStart = (*_ppEditView)->searchInTarget(bodyOpenSymbol, lstrlen(bodyOpenSymbol), targetStart, targetEnd);
-			if (tmpStart >= 0) // open symbol found
-			{
-				++cntOpen;
-			}
-			else // if it's not open symbol, then it must be the close one
-			{
-				--cntOpen;
-			}
-		}
-		else // nothing found
-		{
-			cntOpen = 0; // get me out of here
-			targetEnd = static_cast<int32_t>(begin);
-		}
-
-		targetStart = (*_ppEditView)->searchInTarget(exprToSearch.c_str(), exprToSearch.length(), targetEnd, docLen);
-
-	} while (cntOpen);
-
-	return targetEnd;
-}
-
-generic_string FunctionListPanel::parseSubLevel(size_t begin, size_t end, std::vector< generic_string > dataToSearch, int & foundPos)
-{
-	if (begin >= end)
-	{
-		foundPos = -1;
-		return TEXT("");
-	}
-
-	if (!dataToSearch.size())
-		return TEXT("");
-
-	int flags = SCFIND_REGEXP | SCFIND_POSIX;
-
-	(*_ppEditView)->execute(SCI_SETSEARCHFLAGS, flags);
-	const TCHAR *regExpr2search = dataToSearch[0].c_str();
-	int targetStart = (*_ppEditView)->searchInTarget(regExpr2search, lstrlen(regExpr2search), begin, end);
-
-	if (targetStart < 0)
-	{
-		foundPos = -1;
-		return TEXT("");
-	}
-	int targetEnd = int((*_ppEditView)->execute(SCI_GETTARGETEND));
-
-	if (dataToSearch.size() >= 2)
-	{
-		dataToSearch.erase(dataToSearch.begin());
-		return parseSubLevel(targetStart, targetEnd, dataToSearch, foundPos);
-	}
-	else // only one processed element, so we conclude the result
-	{
-		TCHAR foundStr[1024];
-
-		(*_ppEditView)->getGenericText(foundStr, 1024, targetStart, targetEnd);
-
-		foundPos = targetStart;
-		return foundStr;
-	}
-}
-
-void FunctionListPanel::addInStateArray(TreeStateNode tree2Update, const TCHAR *searchText, bool isSorted)
+void FunctionListPanel::addInStateArray(TreeStateNode tree2Update, const wchar_t *searchText, bool isSorted)
 {
 	bool found = false;
 	for (size_t i = 0, len = _treeParams.size(); i < len; ++i)
@@ -181,6 +125,7 @@ void FunctionListPanel::addInStateArray(TreeStateNode tree2Update, const TCHAR *
 			found = true;
 		}
 	}
+
 	if (!found)
 	{
 		TreeParams params;
@@ -191,7 +136,7 @@ void FunctionListPanel::addInStateArray(TreeStateNode tree2Update, const TCHAR *
 	}
 }
 
-TreeParams* FunctionListPanel::getFromStateArray(generic_string fullFilePath)
+TreeParams* FunctionListPanel::getFromStateArray(const wstring& fullFilePath)
 {
 	for (size_t i = 0, len = _treeParams.size(); i < len; ++i)
 	{
@@ -208,12 +153,12 @@ void FunctionListPanel::sortOrUnsort()
 		_pTreeView->sort(_pTreeView->getRoot(), true);
 	else
 	{
-		TCHAR text2search[MAX_PATH] ;
+		wchar_t text2search[MAX_PATH] = { '\0' };
 		::SendMessage(_hSearchEdit, WM_GETTEXT, MAX_PATH, reinterpret_cast<LPARAM>(text2search));
 
 		if (text2search[0] == '\0') // main view
 		{
-			reload();
+			_pTreeView->customSorting(_pTreeView->getRoot(), categorySortFunc, 0, true);
 		}
 		else // aux view
 		{
@@ -223,10 +168,10 @@ void FunctionListPanel::sortOrUnsort()
 				return;
 
 			_treeViewSearchResult.removeAllItems();
-			const TCHAR *fn = ((*_ppEditView)->getCurrentBuffer())->getFileName();
+			const wchar_t *fn = ((*_ppEditView)->getCurrentBuffer())->getFileName();
 
-			generic_string* invalidValueStr = new generic_string(TEXT("-1"));
-			posStrs.push_back(invalidValueStr);
+			wstring* invalidValueStr = new wstring(L"-1");
+			_posStrs.push_back(invalidValueStr);
 			LPARAM lParamInvalidPosStr = reinterpret_cast<LPARAM>(invalidValueStr);
 			_treeViewSearchResult.addItem(fn, NULL, INDEX_ROOT, lParamInvalidPosStr);
 
@@ -239,24 +184,36 @@ void FunctionListPanel::sortOrUnsort()
 	}
 }
 
+int CALLBACK FunctionListPanel::categorySortFunc(LPARAM lParam1, LPARAM lParam2, LPARAM /*lParamSort*/)
+{
+	wstring* posString1 = reinterpret_cast<wstring*>(lParam1);
+	wstring* posString2 = reinterpret_cast<wstring*>(lParam2);
+	
+	size_t pos1 = _wtoi(posString1->c_str());
+	size_t pos2 = _wtoi(posString2->c_str());
+	if (pos1 > pos2)
+		return 1;
+	else 
+		return -1;
+}
 
-bool FunctionListPanel::serialize(const generic_string & outputFilename)
+bool FunctionListPanel::serialize(const wstring & outputFilename)
 {
 	Buffer* currentBuf = (*_ppEditView)->getCurrentBuffer();
-	const TCHAR* fileNameLabel = currentBuf->getFileName();
+	const wchar_t* fileNameLabel = currentBuf->getFileName();
 
-	generic_string fname2write;
+	wstring fname2write;
 	if (outputFilename.empty()) // if outputFilename is not given, get the current file path by adding the file extension
 	{
-		const TCHAR *fullFilePath = currentBuf->getFullPathName();
+		const wchar_t *fullFilePath = currentBuf->getFullPathName();
 
-		// Export function list from an existing file 
+		// Export function list from an existing file
 		bool exportFuncntionList = (NppParameters::getInstance()).doFunctionListExport();
-		if (exportFuncntionList && ::PathFileExists(fullFilePath))
+		if (exportFuncntionList && doesFileExist(fullFilePath))
 		{
 			fname2write = fullFilePath;
-			fname2write += TEXT(".result");
-			fname2write += TEXT(".json");
+			fname2write += L".result";
+			fname2write += L".json";
 		}
 		else
 			return false;
@@ -277,16 +234,16 @@ bool FunctionListPanel::serialize(const generic_string & outputFilename)
 
 	for (const auto & info : _foundFuncInfos)
 	{
-		std::string leafName = wmc.wchar2char(info._data.c_str(), CP_ACP);
+		std::string leafName = info._data.c_str();
 
 		if (!info._data2.empty()) // node
 		{
 			bool isFound = false;
-			std::string nodeName = wmc.wchar2char(info._data2.c_str(), CP_ACP);
+			std::string nodeName = info._data2.c_str();
 
 			for (auto & i : j[nodesLabel])
 			{
-				if (nodeName == i[nameLabel])
+				if (nodeName == std::string{ i[nameLabel] })
 				{
 					i[leavesLabel].push_back(leafName.c_str());
 					isFound = true;
@@ -315,6 +272,13 @@ bool FunctionListPanel::serialize(const generic_string & outputFilename)
 
 void FunctionListPanel::reload()
 {
+	bool isScrollBarOn = GetWindowLongPtr(_treeView.getHSelf(), GWL_STYLE) & WS_VSCROLL;
+	//get scroll position
+	if (isScrollBarOn)
+	{
+		GetScrollInfo(_treeView.getHSelf(), SB_VERT, &si);
+	}
+
 	// clean up
 	_findLine = -1;
 	_findEndLine = -1;
@@ -322,80 +286,115 @@ void FunctionListPanel::reload()
 	bool isOK = _treeView.retrieveFoldingStateTo(currentTree, _treeView.getRoot());
 	if (isOK)
 	{
-		TCHAR text2Search[MAX_PATH];
+		wchar_t text2Search[MAX_PATH] = { '\0' };
 		::SendMessage(_hSearchEdit, WM_GETTEXT, MAX_PATH, reinterpret_cast<LPARAM>(text2Search));
 		bool isSorted =  shouldSort();
 		addInStateArray(currentTree, text2Search, isSorted);
 	}
 	removeAllEntries();
-	::SendMessage(_hSearchEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(TEXT("")));
+	::SendMessage(_hSearchEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
 	setSort(false);
 
 	_foundFuncInfos.clear();
 
 	Buffer* currentBuf = (*_ppEditView)->getCurrentBuffer();
-	const TCHAR *fn = currentBuf->getFileName();
+	const wchar_t *fn = currentBuf->getFileName();
 	LangType langID = currentBuf->getLangType();
-	if (langID == L_JS)
+	if (langID == L_JS_EMBEDDED)
 		langID = L_JAVASCRIPT;
 
-	const TCHAR *udln = NULL;
+	const wchar_t *udln = NULL;
 	if (langID == L_USER)
 	{
 		udln = currentBuf->getUserDefineLangName();
 	}
 
-	TCHAR *ext = ::PathFindExtension(fn);
+	const wchar_t* ext = ::PathFindExtension(fn);
 
 	bool parsedOK = _funcParserMgr.parse(_foundFuncInfos, AssociationInfo(-1, langID, ext, udln));
 	if (parsedOK)
 	{
-		generic_string* invalidValueStr = new generic_string(TEXT("-1"));
-		posStrs.push_back(invalidValueStr);
+		wstring* invalidValueStr = new wstring(L"-1");
+		_posStrs.push_back(invalidValueStr);
 		LPARAM lParamInvalidPosStr = reinterpret_cast<LPARAM>(invalidValueStr);
 
 		_treeView.addItem(fn, NULL, INDEX_ROOT, lParamInvalidPosStr);
 	}
 
-	for (size_t i = 0, len = _foundFuncInfos.size(); i < len; ++i)
+	const auto codePage = static_cast<UINT>((*_ppEditView)->execute(SCI_GETCODEPAGE));
+
+	for (const auto& foundFuncInfo : _foundFuncInfos)
 	{
-		addEntry(_foundFuncInfos[i]._data2.c_str(), _foundFuncInfos[i]._data.c_str(), _foundFuncInfos[i]._pos);
+		addEntry(string2wstring(foundFuncInfo._data2, codePage).c_str(), string2wstring(foundFuncInfo._data, codePage).c_str(), foundFuncInfo._pos);
 	}
 
 	HTREEITEM root = _treeView.getRoot();
-	
+
 	if (root)
 	{
 		currentBuf = (*_ppEditView)->getCurrentBuffer();
-		const TCHAR *fullFilePath = currentBuf->getFullPathName();
+		const wchar_t *fullFilePath = currentBuf->getFullPathName();
 
-		generic_string* fullPathStr = new generic_string(fullFilePath);
-		posStrs.push_back(fullPathStr);
+		wstring* fullPathStr = new wstring(fullFilePath);
+		_posStrs.push_back(fullPathStr);
 		LPARAM lParamFullPathStr = reinterpret_cast<LPARAM>(fullPathStr);
 
 		_treeView.setItemParam(root, lParamFullPathStr);
 		TreeParams *previousParams = getFromStateArray(fullFilePath);
 		if (!previousParams)
 		{
-			::SendMessage(_hSearchEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(TEXT("")));
-			setSort(false);
+			::SendMessage(_hSearchEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
+			setSort(NppParameters::getInstance().getNppGUI()._shouldSortFunctionList);
+			sortOrUnsort();
 			_treeView.expand(root);
 		}
 		else
 		{
 			::SendMessage(_hSearchEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>((previousParams->_searchParameters)._text2Find.c_str()));
 
-			_treeView.restoreFoldingStateFrom(previousParams->_treeState, root);
-
 			bool isSort = (previousParams->_searchParameters)._doSort;
 			setSort(isSort);
 			if (isSort)
 				_pTreeView->sort(_pTreeView->getRoot(), true);
+
+			_treeView.restoreFoldingStateFrom(previousParams->_treeState, root);
 		}
 	}
 
 	// invalidate the editor rect
 	::InvalidateRect(_hSearchEdit, NULL, TRUE);
+
+	//set scroll position
+	if (isScrollBarOn)
+	{
+		SetScrollInfo(_treeView.getHSelf(), SB_VERT, &si, TRUE);
+	}
+}
+
+void FunctionListPanel::initPreferencesMenu()
+{
+	NativeLangSpeaker* pNativeSpeaker = NppParameters::getInstance().getNativeLangSpeaker();
+	const NppGUI& nppGUI = NppParameters::getInstance().getNppGUI();
+
+	wstring shouldSortFunctionListStr = pNativeSpeaker->getAttrNameStr(L"Sort functions (A to Z) by default", FL_FUNCTIONLISTROOTNODE, FL_PREFERENCE_INITIALSORT);
+
+	_hPreferencesMenu = ::CreatePopupMenu();
+	::InsertMenu(_hPreferencesMenu, 0, MF_BYCOMMAND, FL_PREFERENCES_INITIALSORT_ID, shouldSortFunctionListStr.c_str());
+	::CheckMenuItem(_hPreferencesMenu, FL_PREFERENCES_INITIALSORT_ID, MF_BYCOMMAND | (nppGUI._shouldSortFunctionList ? MF_CHECKED : MF_UNCHECKED));
+}
+
+void FunctionListPanel::showPreferencesMenu()
+{
+	RECT rectToolbar{};
+	RECT rectPreferencesButton{};
+	::GetWindowRect(_hToolbarMenu, &rectToolbar);
+	::SendMessage(_hToolbarMenu, TB_GETRECT, IDC_PREFERENCEBUTTON_FUNCLIST, reinterpret_cast<LPARAM>(&rectPreferencesButton));
+
+	::TrackPopupMenu(_hPreferencesMenu,
+		NppParameters::getInstance().getNativeLangSpeaker()->isRTL() ? TPM_RIGHTALIGN | TPM_LAYOUTRTL : TPM_LEFTALIGN,
+		rectToolbar.left + rectPreferencesButton.left,
+		rectToolbar.top + rectPreferencesButton.bottom,
+		0, _hSelf, NULL);
 }
 
 void FunctionListPanel::markEntry()
@@ -420,8 +419,8 @@ void FunctionListPanel::markEntry()
 
 void FunctionListPanel::findMarkEntry(HTREEITEM htItem, LONG line)
 {
-	HTREEITEM cItem;
-	TVITEM tvItem;
+	HTREEITEM cItem{};
+	TVITEM tvItem{};
 	for (; htItem != NULL; htItem = _treeView.getNextSibling(htItem))
 	{
 		cItem = _treeView.getChildFrom(htItem);
@@ -435,10 +434,10 @@ void FunctionListPanel::findMarkEntry(HTREEITEM htItem, LONG line)
 			tvItem.mask = TVIF_IMAGE | TVIF_PARAM;
 			::SendMessage(_treeViewSearchResult.getHSelf(), TVM_GETITEM, 0, reinterpret_cast<LPARAM>(&tvItem));
 
-			generic_string *posStr = reinterpret_cast<generic_string *>(tvItem.lParam);
+			wstring *posStr = reinterpret_cast<wstring *>(tvItem.lParam);
 			if (posStr)
 			{
-				int pos = generic_atoi(posStr->c_str());
+				int pos = _wtoi(posStr->c_str());
 				if (pos != -1)
 				{
 					LONG sci_line = static_cast<LONG>((*_ppEditView)->execute(SCI_LINEFROMPOSITION, pos));
@@ -465,20 +464,21 @@ void FunctionListPanel::init(HINSTANCE hInst, HWND hPere, ScintillaEditView **pp
 {
 	DockingDlgInterface::init(hInst, hPere);
 	_ppEditView = ppEditView;
-	
-	generic_string funcListXmlPath = (NppParameters::getInstance()).getUserPath();
-	PathAppend(funcListXmlPath, TEXT("functionList"));
+	NppParameters& nppParams = NppParameters::getInstance();
 
-	generic_string funcListDefaultXmlPath = (NppParameters::getInstance()).getNppPath();
-	PathAppend(funcListDefaultXmlPath, TEXT("functionList"));
+	wstring funcListXmlPath = nppParams.getUserPath();
+	pathAppend(funcListXmlPath, L"functionList");
 
-	bool doLocalConf = (NppParameters::getInstance()).isLocal();
+	wstring funcListDefaultXmlPath = nppParams.getNppPath();
+	pathAppend(funcListDefaultXmlPath, L"functionList");
+
+	bool doLocalConf = nppParams.isLocal();
 
 	if (!doLocalConf)
 	{
-		if (!PathFileExists(funcListXmlPath.c_str()))
-		{	
-			if (PathFileExists(funcListDefaultXmlPath.c_str()))
+		if (!doesDirectoryExist(funcListXmlPath.c_str()))
+		{
+			if (doesDirectoryExist(funcListDefaultXmlPath.c_str()))
 			{
 				::CopyFile(funcListDefaultXmlPath.c_str(), funcListXmlPath.c_str(), TRUE);
 				_funcParserMgr.init(funcListXmlPath, funcListDefaultXmlPath, ppEditView);
@@ -491,18 +491,21 @@ void FunctionListPanel::init(HINSTANCE hInst, HWND hPere, ScintillaEditView **pp
 	}
 	else
 	{
-		generic_string funcListDefaultXmlPath = (NppParameters::getInstance()).getNppPath();
-		PathAppend(funcListDefaultXmlPath, TEXT("functionList"));
-		if (PathFileExists(funcListDefaultXmlPath.c_str()))
+		if (doesDirectoryExist(funcListDefaultXmlPath.c_str()))
 		{
 			_funcParserMgr.init(funcListDefaultXmlPath, funcListDefaultXmlPath, ppEditView);
 		}
 	}
+
+	//init scrollinfo structure
+	ZeroMemory(&si, sizeof(si));
+	si.cbSize = sizeof(si);
+	si.fMask = SIF_POS;
 }
 
 bool FunctionListPanel::openSelection(const TreeView & treeView)
 {
-	TVITEM tvItem;
+	TVITEM tvItem{};
 	tvItem.mask = TVIF_IMAGE | TVIF_PARAM;
 	tvItem.hItem = treeView.getSelection();
 	::SendMessage(treeView.getHSelf(), TVM_GETITEM, 0, reinterpret_cast<LPARAM>(&tvItem));
@@ -512,11 +515,11 @@ bool FunctionListPanel::openSelection(const TreeView & treeView)
 		return false;
 	}
 
-	generic_string *posStr = reinterpret_cast<generic_string *>(tvItem.lParam);
+	wstring *posStr = reinterpret_cast<wstring *>(tvItem.lParam);
 	if (!posStr)
 		return false;
 
-	int pos = generic_atoi(posStr->c_str());
+	int pos = _wtoi(posStr->c_str());
 	if (pos == -1)
 		return false;
 
@@ -542,8 +545,12 @@ void FunctionListPanel::notified(LPNMHDR notification)
 		{
 			wcscpy_s(lpttt->szText, _reloadTipStr.c_str());
 		}
+		else if (notification->idFrom == IDC_PREFERENCEBUTTON_FUNCLIST)
+		{
+			wcscpy_s(lpttt->szText, _preferenceTipStr.c_str());
+		}
 	}
-	else if (notification->hwndFrom == _treeView.getHSelf() || notification->hwndFrom == this->_treeViewSearchResult.getHSelf())
+	else if (notification->hwndFrom == _treeView.getHSelf() || notification->hwndFrom == _treeViewSearchResult.getHSelf())
 	{
 		const TreeView & treeView = notification->hwndFrom == _treeView.getHSelf()?_treeView:_treeViewSearchResult;
 		switch (notification->code)
@@ -561,7 +568,7 @@ void FunctionListPanel::notified(LPNMHDR notification)
 
 			case TVN_KEYDOWN:
 			{
-				LPNMTVKEYDOWN ptvkd = (LPNMTVKEYDOWN)notification;
+				const auto ptvkd = reinterpret_cast<LPNMTVKEYDOWN>(notification);
 
 				if (ptvkd->wVKey == VK_RETURN)
 				{
@@ -580,6 +587,7 @@ void FunctionListPanel::notified(LPNMHDR notification)
 				}
 				else if (ptvkd->wVKey == VK_ESCAPE)
 				{
+					::SendMessage(_hSearchEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
 					SetWindowLongPtr(_hSelf, DWLP_MSGRESULT, 1); // remove beep
 					PostMessage(_hParent, WM_COMMAND, SCEN_SETFOCUS << 16, reinterpret_cast<LPARAM>((*_ppEditView)->getHSelf()));
 				}
@@ -595,60 +603,12 @@ void FunctionListPanel::notified(LPNMHDR notification)
 	{
 		::SendMessage(_hParent, WM_COMMAND, IDM_VIEW_FUNC_LIST, 0);
 	}
-	else if (notification->code == NM_CUSTOMDRAW && (notification->hwndFrom == _hToolbarMenu))
-	{
-		if (NppDarkMode::isEnabled())
-		{
-			auto nmtbcd = reinterpret_cast<LPNMTBCUSTOMDRAW>(notification);
-			FillRect(nmtbcd->nmcd.hdc, &nmtbcd->nmcd.rc, NppDarkMode::getBackgroundBrush());
-		}
-	}
-}
-
-BOOL FunctionListPanel::setTreeViewImageList(int root_id, int node_id, int leaf_id)
-{
-	HBITMAP hbmp;
-	COLORREF maskColour = RGB(192, 192, 192);
-	const int nbBitmaps = 3;
-
-	// Creation of image list
-	if ((_hTreeViewImaLst = ImageList_Create(CX_BITMAP, CY_BITMAP, ILC_COLOR32 | ILC_MASK, nbBitmaps, 0)) == NULL)
-		return FALSE;
-
-	// Add the bmp in the list
-	hbmp = LoadBitmap(_hInst, MAKEINTRESOURCE(root_id));
-	if (hbmp == NULL)
-		return FALSE;
-	ImageList_AddMasked(_hTreeViewImaLst, hbmp, maskColour);
-	DeleteObject(hbmp);
-
-	hbmp = LoadBitmap(_hInst, MAKEINTRESOURCE(node_id));
-	if (hbmp == NULL)
-		return FALSE;
-	ImageList_AddMasked(_hTreeViewImaLst, hbmp, maskColour);
-	DeleteObject(hbmp);
-
-	hbmp = LoadBitmap(_hInst, MAKEINTRESOURCE(leaf_id));
-	if (hbmp == NULL)
-		return FALSE;
-	ImageList_AddMasked(_hTreeViewImaLst, hbmp, maskColour);
-	DeleteObject(hbmp);
-
-	if (ImageList_GetImageCount(_hTreeViewImaLst) < nbBitmaps)
-		return FALSE;
-
-	// Set image list to the tree view
-	TreeView_SetImageList(_treeView.getHSelf(), _hTreeViewImaLst, TVSIL_NORMAL);
-	TreeView_SetImageList(_treeViewSearchResult.getHSelf(), _hTreeViewImaLst, TVSIL_NORMAL);
-
-	return TRUE;
 }
 
 void FunctionListPanel::searchFuncAndSwitchView()
 {
-	TCHAR text2search[MAX_PATH] ;
+	wchar_t text2search[MAX_PATH] = { '\0' };
 	::SendMessage(_hSearchEdit, WM_GETTEXT, MAX_PATH, reinterpret_cast<LPARAM>(text2search));
-	bool doSort = shouldSort();
 
 	if (text2search[0] == '\0')
 	{
@@ -662,10 +622,10 @@ void FunctionListPanel::searchFuncAndSwitchView()
 			return;
 
 		_treeViewSearchResult.removeAllItems();
-		const TCHAR *fn = ((*_ppEditView)->getCurrentBuffer())->getFileName();
+		const wchar_t *fn = ((*_ppEditView)->getCurrentBuffer())->getFileName();
 
-		generic_string* invalidValueStr = new generic_string(TEXT("-1"));
-		posStrs.push_back(invalidValueStr);
+		wstring* invalidValueStr = new wstring(L"-1");
+		_posStrs.push_back(invalidValueStr);
 		LPARAM lParamInvalidPosStr = reinterpret_cast<LPARAM>(invalidValueStr);
 		_treeViewSearchResult.addItem(fn, NULL, INDEX_ROOT, lParamInvalidPosStr);
 
@@ -679,48 +639,61 @@ void FunctionListPanel::searchFuncAndSwitchView()
 		::InvalidateRect(_hSearchEdit, NULL, TRUE);
 	}
 
-	if (doSort)
+	// restore selected sorting
+	if (shouldSort())
 		_pTreeView->sort(_pTreeView->getRoot(), true);
+	else
+		_pTreeView->customSorting(_pTreeView->getRoot(), categorySortFunc, 0, true);
 }
 
-static WNDPROC oldFunclstToolbarProc = NULL;
-static LRESULT CALLBACK funclstToolbarProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+static LRESULT CALLBACK funclstToolbarProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR /*dwRefData*/)
 {
 	switch (message)
 	{
+		case WM_NCDESTROY:
+		{
+			::RemoveWindowSubclass(hwnd, funclstToolbarProc, uIdSubclass);
+			break;
+		}
+
 		case WM_CTLCOLOREDIT :
 		{
 			return ::SendMessage(::GetParent(hwnd), WM_CTLCOLOREDIT, wParam, lParam);
 		}
 	}
-	return oldFunclstToolbarProc(hwnd, message, wParam, lParam);
+	return ::DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
-static WNDPROC oldFunclstSearchEditProc = NULL;
-static LRESULT CALLBACK funclstSearchEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+static LRESULT CALLBACK funclstSearchEditProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR /*dwRefData*/)
 {
 	switch (message)
 	{
+		case WM_NCDESTROY:
+		{
+			::RemoveWindowSubclass(hwnd, funclstSearchEditProc, uIdSubclass);
+			break;
+		}
+
 		case WM_CHAR:
 		{
 			if (wParam == VK_ESCAPE)
 			{
-				::SendMessage(hwnd, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(TEXT("")));
-				return FALSE;
+				::SendMessage(hwnd, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L""));
+				return 0;
 			}
 			else if (wParam == VK_TAB)
 			{
 				::SendMessage(GetParent(hwnd), WM_COMMAND, VK_TAB, 1);
-				return FALSE;
+				return 0;
 			}
 		}
 	}
-	return oldFunclstSearchEditProc(hwnd, message, wParam, lParam);
+	return ::DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
 bool FunctionListPanel::shouldSort()
 {
-	TBBUTTONINFO tbbuttonInfo;
+	TBBUTTONINFO tbbuttonInfo{};
 	tbbuttonInfo.cbSize = sizeof(TBBUTTONINFO);
 	tbbuttonInfo.dwMask = TBIF_STATE;
 
@@ -731,21 +704,40 @@ bool FunctionListPanel::shouldSort()
 
 void FunctionListPanel::setSort(bool isEnabled)
 {
-	TBBUTTONINFO tbbuttonInfo;
+	TBBUTTONINFO tbbuttonInfo{};
 	tbbuttonInfo.cbSize = sizeof(TBBUTTONINFO);
 	tbbuttonInfo.dwMask = TBIF_STATE;
 	tbbuttonInfo.fsState = isEnabled ? TBSTATE_ENABLED | TBSTATE_CHECKED : TBSTATE_ENABLED;
 	::SendMessage(_hToolbarMenu, TB_SETBUTTONINFO, IDC_SORTBUTTON_FUNCLIST, reinterpret_cast<LPARAM>(&tbbuttonInfo));
 }
 
-INT_PTR CALLBACK FunctionListPanel::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
+void FunctionListPanel::setTVImageList()
+{
+	static constexpr std::array stdIds{
+		IDI_FUNCLIST_ROOT, IDI_FUNCLIST_NODE, IDI_FUNCLIST_LEAF
+	};
+
+	static constexpr std::array darkIds{
+		IDI_FUNCLIST_ROOT_DM, IDI_FUNCLIST_NODE_DM, IDI_FUNCLIST_LEAF_DM
+	};
+
+	static constexpr std::array lightIds{
+		IDI_FUNCLIST_ROOT2, IDI_FUNCLIST_NODE2, IDI_FUNCLIST_LEAF2
+	};
+
+	const auto imgIds = _treeView.getImageIds(stdIds, darkIds, lightIds);
+	_treeView.setImageList(imgIds);
+	_treeViewSearchResult.setImageList(imgIds);
+}
+
+intptr_t CALLBACK FunctionListPanel::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch (message)
 	{
 		// Make edit field red if not found
 		case WM_CTLCOLOREDIT :
 		{
-			TCHAR text2search[MAX_PATH] ;
+			wchar_t text2search[MAX_PATH] = { '\0' };
 			::SendMessage(_hSearchEdit, WM_GETTEXT, MAX_PATH, reinterpret_cast<LPARAM>(text2search));
 			bool textFound = false;
 			if (text2search[0] == '\0')
@@ -769,51 +761,86 @@ INT_PTR CALLBACK FunctionListPanel::run_dlgProc(UINT message, WPARAM wParam, LPA
 				}
 			}
 
+			auto hdc = reinterpret_cast<HDC>(wParam);
+
+			if (NppDarkMode::isEnabled())
+			{
+				if (textFound)
+				{
+					return NppDarkMode::onCtlColorCtrl(hdc);
+				}
+				else // text not found
+				{
+					return NppDarkMode::onCtlColorError(hdc);
+				}
+			}
+
 			if (textFound)
 			{
-				if (NppDarkMode::isEnabled())
-				{
-					SetTextColor((HDC)wParam, NppDarkMode::getTextColor());
-					SetBkColor((HDC)wParam, NppDarkMode::getBackgroundColor());
-					return (LRESULT)NppDarkMode::getBackgroundBrush();
-				}
-				else
-					return FALSE;
+				return FALSE;
 			}
 
 			// text not found
 			// if the text not found modify the background color of the editor
 			static HBRUSH hBrushBackground = CreateSolidBrush(BCKGRD_COLOR);
-			SetTextColor((HDC)wParam, TXT_COLOR);
-			SetBkColor((HDC)wParam, BCKGRD_COLOR);
-			return (LRESULT)hBrushBackground;
+			SetTextColor(hdc, TXT_COLOR);
+			SetBkColor(hdc, BCKGRD_COLOR);
+			return reinterpret_cast<LRESULT>(hBrushBackground);
 		}
 
-		case WM_INITDIALOG :
+		case WM_INITDIALOG:
 		{
-			int editWidth = NppParameters::getInstance()._dpiManager.scaleX(100);
-			int editWidthSep = NppParameters::getInstance()._dpiManager.scaleX(105); //editWidth + 5
-			int editHeight = NppParameters::getInstance()._dpiManager.scaleY(20);
+			FunctionListPanel::initPreferencesMenu();
+
+			NppParameters& nppParam = NppParameters::getInstance();
+
+			setDpi();
+			const int editWidth = _dpiManager.scale(100);
+			const int editWidthSep = _dpiManager.scale(105); //editWidth + 5
+			const int editHeight = _dpiManager.scale(20);
 
 			// Create toolbar menu
-			int style = WS_CHILD | WS_VISIBLE | CCS_ADJUSTABLE | TBSTYLE_AUTOSIZE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TRANSPARENT | BTNS_AUTOSIZE | BTNS_SEP | TBSTYLE_TOOLTIPS;
+			constexpr DWORD style = WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TRANSPARENT | TBSTYLE_TOOLTIPS;
 			_hToolbarMenu = CreateWindowEx(0,TOOLBARCLASSNAME,NULL, style,
-								   0,0,0,0,_hSelf,nullptr, _hInst, NULL);
+								0,0,0,0,_hSelf,nullptr, _hInst, NULL);
 
-			NppDarkMode::setDarkTooltips(_hToolbarMenu, NppDarkMode::ToolTipsType::toolbar);
-			NppDarkMode::setDarkLineAbovePanelToolbar(_hToolbarMenu);
+			const DWORD tbExStyle = static_cast<DWORD>(::SendMessage(_hToolbarMenu, TB_GETEXTENDEDSTYLE, 0, 0));
+			::SendMessage(_hToolbarMenu, TB_SETEXTENDEDSTYLE, 0, tbExStyle | TBSTYLE_EX_DOUBLEBUFFER);
 
-			oldFunclstToolbarProc = reinterpret_cast<WNDPROC>(::SetWindowLongPtr(_hToolbarMenu, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(funclstToolbarProc)));
-			TBBUTTON tbButtons[3];
+			::SetWindowSubclass(_hToolbarMenu, funclstToolbarProc, static_cast<UINT_PTR>(SubclassID::first), 0);
 
-			// Add the bmap image into toolbar's imagelist
-			TBADDBITMAP addbmp = {_hInst, 0};
-			addbmp.nID = IDI_FUNCLIST_SORTBUTTON;
-			::SendMessage(_hToolbarMenu, TB_ADDBITMAP, 1, reinterpret_cast<LPARAM>(&addbmp));
-			addbmp.nID = IDI_FUNCLIST_RELOADBUTTON;
-			::SendMessage(_hToolbarMenu, TB_ADDBITMAP, 1, reinterpret_cast<LPARAM>(&addbmp));
+			const int iconSizeDyn = _dpiManager.scale(16);
+			constexpr int nbIcons = 3;
+			int iconIDs[nbIcons] = { IDI_FUNCLIST_SORTBUTTON, IDI_FUNCLIST_RELOADBUTTON, IDI_FUNCLIST_PREFERENCEBUTTON };
+			int iconDarkModeIDs[nbIcons] = { IDI_FUNCLIST_SORTBUTTON_DM, IDI_FUNCLIST_RELOADBUTTON_DM, IDI_FUNCLIST_PREFERENCEBUTTON_DM };
+
+			// Create an image lists for the toolbar icons
+			HIMAGELIST hImageList = ImageList_Create(iconSizeDyn, iconSizeDyn, ILC_COLOR32 | ILC_MASK, nbIcons, 0);
+			HIMAGELIST hImageListDm = ImageList_Create(iconSizeDyn, iconSizeDyn, ILC_COLOR32 | ILC_MASK, nbIcons, 0);
+			_iconListVector.push_back(hImageList);
+			_iconListVector.push_back(hImageListDm);
+
+			for (size_t i = 0; i < nbIcons; ++i)
+			{
+				int icoID = iconIDs[i];
+				HICON hIcon = nullptr;
+				DPIManagerV2::loadIcon(_hInst, MAKEINTRESOURCE(icoID), iconSizeDyn, iconSizeDyn, &hIcon, LR_LOADMAP3DCOLORS | LR_LOADTRANSPARENT);
+				ImageList_AddIcon(_iconListVector.at(0), hIcon);
+				::DestroyIcon(hIcon);
+				hIcon = nullptr;
+
+				icoID = iconDarkModeIDs[i];
+				DPIManagerV2::loadIcon(_hInst, MAKEINTRESOURCE(icoID), iconSizeDyn, iconSizeDyn, &hIcon, LR_LOADMAP3DCOLORS | LR_LOADTRANSPARENT);
+				ImageList_AddIcon(_iconListVector.at(1), hIcon);
+				::DestroyIcon(hIcon); // Clean up the loaded icon
+			}
+
+			// Attach the image list to the toolbar
+			::SendMessage(_hToolbarMenu, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(_iconListVector.at(NppDarkMode::isEnabled() ? 1 : 0)));
 
 			// Place holder of search text field
+			TBBUTTON tbButtons[1 + nbIcons]{};
+
 			tbButtons[0].idCommand = 0;
 			tbButtons[0].iBitmap = editWidthSep;
 			tbButtons[0].fsState = TBSTATE_ENABLED;
@@ -823,60 +850,89 @@ INT_PTR CALLBACK FunctionListPanel::run_dlgProc(UINT message, WPARAM wParam, LPA
 			tbButtons[1].idCommand = IDC_SORTBUTTON_FUNCLIST;
 			tbButtons[1].iBitmap = 0;
 			tbButtons[1].fsState = TBSTATE_ENABLED;
-			tbButtons[1].fsStyle = BTNS_CHECK | BTNS_AUTOSIZE;
-			tbButtons[1].iString = reinterpret_cast<INT_PTR>(TEXT(""));
+			tbButtons[1].fsStyle = BTNS_CHECK;
+			tbButtons[1].iString = 0;
 
 			tbButtons[2].idCommand = IDC_RELOADBUTTON_FUNCLIST;
 			tbButtons[2].iBitmap = 1;
 			tbButtons[2].fsState = TBSTATE_ENABLED;
-			tbButtons[2].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE;
-			tbButtons[2].iString = reinterpret_cast<INT_PTR>(TEXT(""));
+			tbButtons[2].fsStyle = BTNS_BUTTON;
+			tbButtons[2].iString = 0;
+
+			tbButtons[3].idCommand = IDC_PREFERENCEBUTTON_FUNCLIST;
+			tbButtons[3].iBitmap = 2;
+			tbButtons[3].fsState = TBSTATE_ENABLED;
+			tbButtons[3].fsStyle = BTNS_BUTTON;
+			tbButtons[3].iString = 0;
 
 			::SendMessage(_hToolbarMenu, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
-			::SendMessage(_hToolbarMenu, TB_SETBUTTONSIZE, 0, MAKELONG(16, 16));
+			::SendMessage(_hToolbarMenu, TB_SETBUTTONSIZE, 0, MAKELONG(iconSizeDyn, iconSizeDyn));
 			::SendMessage(_hToolbarMenu, TB_ADDBUTTONS, sizeof(tbButtons) / sizeof(TBBUTTON), reinterpret_cast<LPARAM>(&tbButtons));
 			::SendMessage(_hToolbarMenu, TB_AUTOSIZE, 0, 0);
 
 			ShowWindow(_hToolbarMenu, SW_SHOW);
 
 			// tips text for toolbar buttons
-			NativeLangSpeaker *pNativeSpeaker = (NppParameters::getInstance()).getNativeLangSpeaker();
-			_sortTipStr = pNativeSpeaker->getAttrNameStr(_sortTipStr.c_str(), FL_FUCTIONLISTROOTNODE, FL_SORTLOCALNODENAME);
-			_reloadTipStr = pNativeSpeaker->getAttrNameStr(_reloadTipStr.c_str(), FL_FUCTIONLISTROOTNODE, FL_RELOADLOCALNODENAME);
+			NativeLangSpeaker *pNativeSpeaker = nppParam.getNativeLangSpeaker();
+			_sortTipStr = pNativeSpeaker->getAttrNameStr(_sortTipStr.c_str(), FL_FUNCTIONLISTROOTNODE, FL_SORTLOCALNODENAME);
+			_reloadTipStr = pNativeSpeaker->getAttrNameStr(_reloadTipStr.c_str(), FL_FUNCTIONLISTROOTNODE, FL_RELOADLOCALNODENAME);
+			_preferenceTipStr = pNativeSpeaker->getAttrNameStr(_preferenceTipStr.c_str(), FL_FUNCTIONLISTROOTNODE, FL_PREFERENCESLOCALNODENAME);
 
-			_hSearchEdit = CreateWindowEx(0, L"Edit", NULL,
-                                   WS_CHILD | WS_BORDER | WS_VISIBLE | ES_AUTOVSCROLL,
-                                   2, 2, editWidth, editHeight,
-                                   _hToolbarMenu, reinterpret_cast<HMENU>(IDC_SEARCHFIELD_FUNCLIST), _hInst, 0 );
+			_hSearchEdit = CreateWindowEx(WS_EX_CLIENTEDGE, WC_EDIT, NULL,
+								WS_CHILD | WS_VISIBLE | ES_AUTOVSCROLL,
+								2, 2, editWidth, editHeight,
+								_hToolbarMenu, reinterpret_cast<HMENU>(IDC_SEARCHFIELD_FUNCLIST), _hInst, 0 );
 
-			oldFunclstSearchEditProc = reinterpret_cast<WNDPROC>(::SetWindowLongPtr(_hSearchEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(funclstSearchEditProc)));
+			::SetWindowSubclass(_hSearchEdit, funclstSearchEditProc, static_cast<UINT_PTR>(SubclassID::first), 0);
 
-			HFONT hf = (HFONT)::GetStockObject(DEFAULT_GUI_FONT);
-			if (hf)
-				::SendMessage(_hSearchEdit, WM_SETFONT, reinterpret_cast<WPARAM>(hf), MAKELPARAM(TRUE, 0));
+			if (_hFontSearchEdit == nullptr)
+			{
+				LOGFONT lf{ _dpiManager.getDefaultGUIFontForDpi() };
+				_hFontSearchEdit = ::CreateFontIndirect(&lf);
+			}
 
-			_treeViewSearchResult.init(_hInst, _hSelf, IDC_LIST_FUNCLIST_AUX);
+			if (_hFontSearchEdit != nullptr)
+			{
+				::SendMessage(_hSearchEdit, WM_SETFONT, reinterpret_cast<WPARAM>(_hFontSearchEdit), MAKELPARAM(TRUE, 0));
+			}
+
 			_treeView.init(_hInst, _hSelf, IDC_LIST_FUNCLIST);
+			_treeViewSearchResult.init(_hInst, _hSelf, IDC_LIST_FUNCLIST_AUX);
+			setTVImageList();
+			
 			_treeView.makeLabelEditable(false);
-			setTreeViewImageList(IDI_FUNCLIST_ROOT, IDI_FUNCLIST_NODE, IDI_FUNCLIST_LEAF);
+			_treeViewSearchResult.makeLabelEditable(false);
 
 			_treeView.display();
+
+			NppDarkMode::autoSubclassAndThemeChildControls(_hSelf);
+			NppDarkMode::autoSubclassAndThemeWindowNotify(_hSelf);
+
 			return TRUE;
 		}
 
 		case NPPM_INTERNAL_REFRESHDARKMODE:
 		{
-			NppDarkMode::setDarkTooltips(_hToolbarMenu, NppDarkMode::ToolTipsType::toolbar);
-			NppDarkMode::setDarkLineAbovePanelToolbar(_hToolbarMenu);
+			if (static_cast<BOOL>(lParam) != TRUE)
+			{
+				NppDarkMode::autoThemeChildControls(_hSelf);
+				::SendMessage(_hToolbarMenu, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(_iconListVector.at(NppDarkMode::isEnabled() ? 1 : 0)));
+			}
+			else
+			{
+				NppDarkMode::setTreeViewStyle(_treeView.getHSelf());
+				NppDarkMode::setTreeViewStyle(_treeViewSearchResult.getHSelf());
+			}
 
-			NppDarkMode::setDarkTooltips(_treeView.getHSelf(), NppDarkMode::ToolTipsType::treeview);
-			NppDarkMode::setTreeViewStyle(_treeView.getHSelf());
+			setTVImageList();
+
 			return TRUE;
 		}
 
 		case WM_DESTROY:
 			_treeView.destroy();
 			_treeViewSearchResult.destroy();
+			::DestroyMenu(_hPreferencesMenu);
 			::DestroyWindow(_hToolbarMenu);
 			break;
 
@@ -915,13 +971,27 @@ INT_PTR CALLBACK FunctionListPanel::run_dlgProc(UINT message, WPARAM wParam, LPA
 					reload();
 				}
 				return TRUE;
+
+				case IDC_PREFERENCEBUTTON_FUNCLIST:
+				{
+					showPreferencesMenu();
+				}
+				return TRUE;
+
+				case FL_PREFERENCES_INITIALSORT_ID:
+				{
+					bool& shouldSortFunctionList = NppParameters::getInstance().getNppGUI()._shouldSortFunctionList;
+					shouldSortFunctionList = !shouldSortFunctionList;
+					::CheckMenuItem(_hPreferencesMenu, FL_PREFERENCES_INITIALSORT_ID, MF_BYCOMMAND | (shouldSortFunctionList ? MF_CHECKED : MF_UNCHECKED));
+				}
+				return TRUE;
 			}
 		}
 		break;
 
 		case WM_NOTIFY:
 		{
-			notified((LPNMHDR)lParam);
+			notified(reinterpret_cast<LPNMHDR>(lParam));
 		}
 		return TRUE;
 
@@ -929,7 +999,7 @@ INT_PTR CALLBACK FunctionListPanel::run_dlgProc(UINT message, WPARAM wParam, LPA
 		{
 			int width = LOWORD(lParam);
 			int height = HIWORD(lParam);
-			int extraValue = NppParameters::getInstance()._dpiManager.scaleX(4);
+			int extraValue = _dpiManager.scale(4);
 
 			RECT toolbarMenuRect;
 			::GetClientRect(_hToolbarMenu, &toolbarMenuRect);

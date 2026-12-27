@@ -16,10 +16,10 @@
 
 namespace Sci {
 
-typedef ptrdiff_t Position;
-typedef ptrdiff_t Line;
+using Position = ptrdiff_t;
+using Line = ptrdiff_t;
 
-const Position invalidPosition = -1;
+inline constexpr Position invalidPosition = -1;
 
 }
 

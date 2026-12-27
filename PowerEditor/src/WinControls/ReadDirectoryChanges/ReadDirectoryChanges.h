@@ -40,6 +40,7 @@
 #endif
 
 #include <windows.h>
+#include <string>
 #include <vector>
 #include <list>
 
@@ -71,7 +72,7 @@ namespace ReadDirectoryChangesPrivate
 /// </para>
 /// <example><code>
 /// 	CReadDirectoryChanges changes;
-/// 	changes.AddDirectory(_T("C:\\"), false, dwNotificationFlags);
+/// 	changes.AddDirectory(L"C:\\", false, dwNotificationFlags);
 ///
 ///		const HANDLE handles[] = { hStopEvent, changes.GetWaitHandle() };
 ///
@@ -145,11 +146,11 @@ public:
 	unsigned int GetThreadId() { return m_dwThreadId; }
 
 protected:
-	ReadDirectoryChangesPrivate::CReadChangesServer* m_pServer;
+	ReadDirectoryChangesPrivate::CReadChangesServer* m_pServer = nullptr;
 
-	HANDLE m_hThread;
+	HANDLE m_hThread = nullptr;
 
-	unsigned int m_dwThreadId;
+	unsigned int m_dwThreadId = 0;
 
 	CThreadSafeQueue<TDirectoryChangeNotification> m_Notifications;
 };

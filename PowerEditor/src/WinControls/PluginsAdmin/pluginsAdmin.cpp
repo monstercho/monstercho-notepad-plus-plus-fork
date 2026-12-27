@@ -14,21 +14,45 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#include "json.hpp"
-#include <algorithm>
-#include <iostream>
-#include <fstream>
-#include <string>
-#include <cctype>
+
+#include "pluginsAdmin.h"
+
+#include <windows.h>
+
 #include <shlobj.h>
 #include <shlwapi.h>
-#include <uxtheme.h>
-#include "pluginsAdmin.h"
-#include "ScintillaEditView.h"
-#include "localization.h"
-#include "Processus.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cwchar>
+#include <string>
+#include <utility>
+#include <vector>
+
+#ifdef NDEBUG
+#include <cstring>
+#else
+#include <exception>
+#include <fstream>
+#endif
+
+#include <json.hpp>
+
+#include "Common.h"
+#include "ListView.h"
+#include "Notepad_plus_msgs.h"
+#include "NppDarkMode.h"
+#include "Parameters.h"
 #include "PluginsManager.h"
+#include "StaticDialog.h"
+#include "localization.h"
+#include "menuCmdID.h"
+#include "pluginsAdminRes.h"
+#include "resource.h"
+
+#ifdef NDEBUG
 #include "verifySignedfile.h"
+#endif
 
 #define TEXTFILE        256
 #define IDR_PLUGINLISTJSONFILE  101
@@ -36,139 +60,11 @@
 using namespace std;
 using nlohmann::json;
 
-Version::Version(const generic_string& versionStr)
+
+std::wstring PluginUpdateInfo::describe() const
 {
-	try {
-		auto ss = tokenizeString(versionStr, '.');
-
-		if (ss.size() > 4)
-			throw generic_string(TEXT("The string to parse is not a valid version format. Let's make it default value in catch block."));
-		
-		int i = 0;
-		vector<unsigned long*> v = {&_major, &_minor, &_patch, &_build};
-		for (const auto& s : ss)
-		{
-			if (!isNumber(s))
-			{
-				throw generic_string(TEXT("The string to parse is not a valid version format. Let's make it default value in catch block."));
-			}
-			*(v[i]) = std::stoi(s);
-
-			++i;
-		}
-	}
-	catch (...)
-	{
-		_major = 0;
-		_minor = 0;
-		_patch = 0;
-		_build = 0;
-	}
-}
-
-void Version::setVersionFrom(const generic_string& filePath)
-{
-	if (!filePath.empty() && ::PathFileExists(filePath.c_str()))
-	{
-		DWORD handle = 0;
-		DWORD bufferSize = ::GetFileVersionInfoSize(filePath.c_str(), &handle);
-
-		if (bufferSize <= 0)
-			return;
-
-		unsigned char* buffer = new unsigned char[bufferSize];
-		::GetFileVersionInfo(filePath.c_str(), handle, bufferSize, buffer);
-
-		VS_FIXEDFILEINFO* lpFileInfo = nullptr;
-		UINT cbFileInfo = 0;
-		VerQueryValue(buffer, TEXT("\\"), reinterpret_cast<LPVOID*>(&lpFileInfo), &cbFileInfo);
-		if (cbFileInfo)
-		{
-			_major = (lpFileInfo->dwFileVersionMS & 0xFFFF0000) >> 16;
-			_minor = lpFileInfo->dwFileVersionMS & 0x0000FFFF;
-			_patch = (lpFileInfo->dwFileVersionLS & 0xFFFF0000) >> 16;
-			_build = lpFileInfo->dwFileVersionLS & 0x0000FFFF;
-		}
-		delete[] buffer;
-	}
-}
-
-generic_string Version::toString()
-{
-	if (_build == 0 && _patch == 0 && _minor == 0 && _major == 0) // ""
-	{
-		return TEXT("");
-	}	
-	else if (_build == 0 && _patch == 0 && _minor == 0) // "major"
-	{
-		return std::to_wstring(_major);
-	}
-	else if (_build == 0 && _patch == 0) // "major.minor"
-	{
-		std::wstring v = std::to_wstring(_major);
-		v += TEXT(".");
-		v += std::to_wstring(_minor);
-		return v;
-	}
-	else if (_build == 0) // "major.minor.patch"
-	{
-		std::wstring v = std::to_wstring(_major);
-		v += TEXT(".");
-		v += std::to_wstring(_minor);
-		v += TEXT(".");
-		v += std::to_wstring(_patch);
-		return v;
-	}
-
-	// "major.minor.patch.build"
-	std::wstring ver = std::to_wstring(_major);
-	ver += TEXT(".");
-	ver += std::to_wstring(_minor);
-	ver += TEXT(".");
-	ver += std::to_wstring(_patch);
-	ver += TEXT(".");
-	ver += std::to_wstring(_build);
-
-	return ver;
-}
-
-int Version::compareTo(const Version& v2c) const
-{
-	if (_major > v2c._major)
-		return 1;
-	else if (_major < v2c._major)
-		return -1;
-	else // (_major == v2c._major)
-	{
-		if (_minor > v2c._minor)
-			return 1;
-		else if (_minor < v2c._minor)
-			return -1;
-		else // (_minor == v2c._minor)
-		{
-			if (_patch > v2c._patch)
-				return 1;
-			else if (_patch < v2c._patch)
-				return -1;
-			else // (_patch == v2c._patch)
-			{
-				if (_build > v2c._build)
-					return 1;
-				else if (_build < v2c._build)
-					return -1;
-				else // (_build == v2c._build)
-				{
-					return 0;
-				}
-			}
-		}
-	}
-}
-
-generic_string PluginUpdateInfo::describe()
-{
-	generic_string desc;
-	const TCHAR *EOL = TEXT("\r\n");
+	wstring desc;
+	const wchar_t *EOL = L"\r\n";
 	if (!_description.empty())
 	{
 		desc = _description;
@@ -177,14 +73,14 @@ generic_string PluginUpdateInfo::describe()
 
 	if (!_author.empty())
 	{
-		desc += TEXT("Author: ");
+		desc += L"Author: ";
 		desc += _author;
 		desc += EOL;
 	}
 
 	if (!_homepage.empty())
 	{
-		desc += TEXT("Homepage: ");
+		desc += L"Homepage: ";
 		desc += _homepage;
 		desc += EOL;
 	}
@@ -193,20 +89,20 @@ generic_string PluginUpdateInfo::describe()
 }
 
 /// Try to find in the Haystack the Needle - ignore case
-bool findStrNoCase(const generic_string & strHaystack, const generic_string & strNeedle)
+static bool findStrNoCase(const std::wstring& strHaystack, const std::wstring& strNeedle)
 {
 	auto it = std::search(
 		strHaystack.begin(), strHaystack.end(),
 		strNeedle.begin(), strNeedle.end(),
-		[](TCHAR ch1, TCHAR ch2){return _totupper(ch1) == _totupper(ch2); }
+		[](wchar_t ch1, wchar_t ch2){return towupper(ch1) == towupper(ch2); }
 	);
 	return (it != strHaystack.end());
 }
 
-bool PluginsAdminDlg::isFoundInAvailableListFromIndex(int index, const generic_string& str2search, bool inWhichPart) const
+bool PluginsAdminDlg::isFoundInListFromIndex(const PluginViewList& inWhichList, int index, const wstring& str2search, bool inWhichPart) const
 {
-	PluginUpdateInfo* pui = _availableList.getPluginInfoFromUiIndex(index);
-	generic_string searchIn;
+	const PluginUpdateInfo* pui = inWhichList.getPluginInfoFromUiIndex(index);
+	wstring searchIn;
 	if (inWhichPart == _inNames)
 		searchIn = pui->_displayName;
 	else //(inWhichPart == inDescs)
@@ -215,17 +111,17 @@ bool PluginsAdminDlg::isFoundInAvailableListFromIndex(int index, const generic_s
 	return (findStrNoCase(searchIn, str2search));
 }
 
-long PluginsAdminDlg::searchFromCurrentSel(const generic_string& str2search, bool inWhichPart, bool isNextMode) const
+long PluginsAdminDlg::searchFromCurrentSel(const PluginViewList& inWhichList, const wstring& str2search, bool inWhichPart, bool isNextMode) const
 {
-	// search from curent selected item or from the beginning
-	long currentIndex = _availableList.getSelectedIndex();
-	int nbItem = static_cast<int>(_availableList.nbItem());
+	// search from current selected item or from the beginning
+	long currentIndex = inWhichList.getSelectedIndex();
+	int nbItem = static_cast<int>(inWhichList.nbItem());
 	if (currentIndex == -1)
 	{
 		// no selection, let's search from 0 to the end
 		for (int i = 0; i < nbItem; ++i)
 		{
-			if (isFoundInAvailableListFromIndex(i, str2search, inWhichPart))
+			if (isFoundInListFromIndex(inWhichList, i, str2search, inWhichPart))
 				return i;
 		}
 	}
@@ -234,151 +130,107 @@ long PluginsAdminDlg::searchFromCurrentSel(const generic_string& str2search, boo
 		// from current position to the end
 		for (int i = currentIndex + (isNextMode ? 1 : 0); i < nbItem; ++i)
 		{
-			if (isFoundInAvailableListFromIndex(i, str2search, inWhichPart))
+			if (isFoundInListFromIndex(inWhichList, i, str2search, inWhichPart))
 				return i;
 		}
 
-		// from to begining to current position
+		// from to beginning to current position
 		for (int i = 0; i < currentIndex + (isNextMode ? 1 : 0); ++i)
 		{
-			if (isFoundInAvailableListFromIndex(i, str2search, inWhichPart))
+			if (isFoundInListFromIndex(inWhichList, i, str2search, inWhichPart))
 				return i;
 		}
 	}
 	return -1;
 }
 
-void PluginsAdminDlg::create(int dialogID, bool isRTL, bool msgDestParent)
+void PluginsAdminDlg::create(int dialogID, bool isRTL, bool msgDestParent, WORD fontSize, const std::wstring& fontFace)
 {
 	// get plugin installation path and launch mode (Admin or normal)
 	collectNppCurrentStatusInfos();
 
-	StaticDialog::create(dialogID, isRTL, msgDestParent);
+	StaticDialog::create(dialogID, isRTL, msgDestParent, fontSize, fontFace);
 
-	RECT rect;
+	RECT rect{};
 	getClientRect(rect);
-	_tab.init(_hInst, _hSelf, false, true);
-	int tabDpiDynamicalHeight = NppParameters::getInstance()._dpiManager.scaleY(13);
-	_tab.setFont(TEXT("Tahoma"), tabDpiDynamicalHeight);
+	_tab.init(_hInst, _hSelf, false, false);
 
-	const TCHAR *available = TEXT("Available");
-	const TCHAR *updates = TEXT("Updates");
-	const TCHAR *installed = TEXT("Installed");
+	const wchar_t *available = L"Available";
+	const wchar_t *updates = L"Updates";
+	const wchar_t *installed = L"Installed";
+	const wchar_t *incompatible = L"Incompatible";
+	const wchar_t *disabled = L"Deactivated";
 
 	_tab.insertAtEnd(available);
 	_tab.insertAtEnd(updates);
 	_tab.insertAtEnd(installed);
+	_tab.insertAtEnd(incompatible);
+	_tab.insertAtEnd(disabled);
 
-	rect.bottom -= 100;
+	RECT rcDesc{};
+	getMappedChildRect(IDC_PLUGINADM_EDIT, rcDesc);
+
+	const long margeX = _dpiManager.getSystemMetricsForDpi(SM_CXEDGE);
+	const long margeY = _dpiManager.scale(13);
+
+	rect.bottom = rcDesc.bottom + margeY;
 	_tab.reSizeTo(rect);
 	_tab.display();
 
-	const long marge = 10;
+	RECT rcSearch{};
+	getMappedChildRect(IDC_PLUGINADM_SEARCH_EDIT, rcSearch);
 
-	const int topMarge = 42;
-
-	HWND hResearchLabel = ::GetDlgItem(_hSelf, IDC_PLUGINADM_SEARCH_STATIC);
-	RECT researchLabelRect;
-	::GetClientRect(hResearchLabel, &researchLabelRect);
-	researchLabelRect.left = rect.left + 10;
-	researchLabelRect.top = topMarge + 4;
-	::MoveWindow(hResearchLabel, researchLabelRect.left, researchLabelRect.top, researchLabelRect.right, researchLabelRect.bottom, TRUE);
-	::InvalidateRect(hResearchLabel, nullptr, TRUE);
-
-	HWND hResearchEdit = ::GetDlgItem(_hSelf, IDC_PLUGINADM_SEARCH_EDIT);
-	RECT researchEditRect;
-	::GetClientRect(hResearchEdit, &researchEditRect);
-	researchEditRect.left = researchLabelRect.right + marge;
-	researchEditRect.top = topMarge + 2;
-	::MoveWindow(hResearchEdit, researchEditRect.left, researchEditRect.top, researchEditRect.right, researchEditRect.bottom, TRUE);
-	::InvalidateRect(hResearchEdit, nullptr, TRUE);
-
-	HWND hNextButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_RESEARCH_NEXT);
-	RECT researchNextRect;
-	::GetClientRect(hNextButton, &researchNextRect);
-	researchNextRect.left = researchEditRect.left + researchEditRect.right + marge;
-	researchNextRect.top = topMarge;
-	::MoveWindow(hNextButton, researchNextRect.left, researchNextRect.top, researchNextRect.right, researchNextRect.bottom, TRUE);
-	::InvalidateRect(hNextButton, nullptr, TRUE);
-
-	HWND hActionButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_INSTALL);
-	RECT actionRect;
-	::GetClientRect(hActionButton, &actionRect);
-	long w = actionRect.right - actionRect.left;
-	actionRect.left = rect.right - w - marge;
-	actionRect.top = topMarge;
-	::MoveWindow(hActionButton, actionRect.left, actionRect.top, actionRect.right, actionRect.bottom, TRUE);
-	::InvalidateRect(hActionButton, nullptr, TRUE);
-
-	hActionButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_UPDATE);
-	::MoveWindow(hActionButton, actionRect.left, actionRect.top, actionRect.right, actionRect.bottom, TRUE);
-	::InvalidateRect(hActionButton, nullptr, TRUE);
-
-	hActionButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_REMOVE);
-	::MoveWindow(hActionButton, actionRect.left, actionRect.top, actionRect.right, actionRect.bottom, TRUE);
-	::InvalidateRect(hActionButton, nullptr, TRUE);
-
-	long actionZoneHeight = 50;
-	rect.top += actionZoneHeight;
-	rect.bottom -= actionZoneHeight;
-
-	RECT listRect = rect;
-	RECT descRect = rect;
-
-	long descHeight = rect.bottom / 3 - marge * 2;
-	long listHeight = (rect.bottom / 3) * 2 - marge * 3;
-
-	listRect.top += marge;
-	listRect.bottom = listHeight;
-	listRect.left += marge;
-	listRect.right -= marge * 2;
-
-	descRect.top += listHeight + marge * 3;
-	descRect.bottom = descHeight;
-	descRect.left += marge;
-	descRect.right -= marge * 2;
+	RECT listRect{
+		rcDesc.left - margeX,
+		rcSearch.bottom + margeY,
+		rcDesc.right + _dpiManager.getSystemMetricsForDpi(SM_CXVSCROLL) + margeX,
+		rcDesc.top - margeY
+	};
 
 	NppParameters& nppParam = NppParameters::getInstance();
 	NativeLangSpeaker *pNativeSpeaker = nppParam.getNativeLangSpeaker();
-	generic_string pluginStr = pNativeSpeaker->getAttrNameStr(TEXT("Plugin"), "PluginAdmin", "Plugin");
-	generic_string vesionStr = pNativeSpeaker->getAttrNameStr(TEXT("Version"), "PluginAdmin", "Version");
-	//generic_string stabilityStr = pNativeSpeaker->getAttrNameStr(TEXT("Stability"), "PluginAdmin", "Stability");
+	wstring pluginStr = pNativeSpeaker->getAttrNameStr(L"Plugin", "PluginAdmin", "Plugin");
+	wstring vesionStr = pNativeSpeaker->getAttrNameStr(L"Version", "PluginAdmin", "Version");
 
-	_availableList.addColumn(columnInfo(pluginStr, nppParam._dpiManager.scaleX(200)));
-	_availableList.addColumn(columnInfo(vesionStr, nppParam._dpiManager.scaleX(100)));
-	//_availableList.addColumn(columnInfo(stabilityStr, nppParam._dpiManager.scaleX(70)));
-	_availableList.setViewStyleOption(LVS_EX_CHECKBOXES);
+	const COLORREF fgColor = nppParam.getCurrentDefaultFgColor();
+	const COLORREF bgColor = nppParam.getCurrentDefaultBgColor();
 
-	_availableList.initView(_hInst, _hSelf);
-	_availableList.reSizeView(listRect);
-	
-	_updateList.addColumn(columnInfo(pluginStr, nppParam._dpiManager.scaleX(200)));
-	_updateList.addColumn(columnInfo(vesionStr, nppParam._dpiManager.scaleX(100)));
-	//_updateList.addColumn(columnInfo(stabilityStr, nppParam._dpiManager.scaleX(70)));
-	_updateList.setViewStyleOption(LVS_EX_CHECKBOXES);
+	const size_t szColVer = _dpiManager.scale(100);
+	const size_t szColName = szColVer * 2;
 
-	_updateList.initView(_hInst, _hSelf);
-	_updateList.reSizeView(listRect);
+	auto hFont = reinterpret_cast<HFONT>(::SendMessage(_hSelf, WM_GETFONT, 0, 0));
+	auto initListView = [&](PluginViewList& list) -> void {
+		list.addColumn(columnInfo(pluginStr, szColName));
+		list.addColumn(columnInfo(vesionStr, szColVer));
+		list.initView(_hInst, _hSelf);
+		const HWND hList = list.getViewHwnd();
+		ListView_SetBkColor(hList, bgColor);
+		ListView_SetTextBkColor(hList, bgColor);
+		ListView_SetTextColor(hList, fgColor);
+		const auto style = ::GetWindowLongPtr(hList, GWL_STYLE);
+		::SetWindowLongPtr(hList, GWL_STYLE, style | WS_TABSTOP);
+		::SetWindowPos(hList, ::GetDlgItem(_hSelf, IDC_PLUGINADM_RESEARCH_NEXT), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); // to allow tab switch
+		list.reSizeView(listRect);
+		::SendMessage(list.getViewHwnd(), WM_SETFONT, reinterpret_cast<WPARAM>(hFont), MAKELPARAM(TRUE, 0));
+	};
 
-	_installedList.addColumn(columnInfo(pluginStr, nppParam._dpiManager.scaleX(200)));
-	_installedList.addColumn(columnInfo(vesionStr, nppParam._dpiManager.scaleX(100)));
-	//_installedList.addColumn(columnInfo(stabilityStr, nppParam._dpiManager.scaleX(70)));
-	_installedList.setViewStyleOption(LVS_EX_CHECKBOXES);
-
-	_installedList.initView(_hInst, _hSelf);
-	_installedList.reSizeView(listRect);
-
-	HWND hDesc = ::GetDlgItem(_hSelf, IDC_PLUGINADM_EDIT);
-	::MoveWindow(hDesc, descRect.left, descRect.top, descRect.right, descRect.bottom, TRUE);
-	::InvalidateRect(hDesc, nullptr, TRUE);
+	initListView(_availableList);
+	initListView(_updateList);
+	initListView(_installedList);
+	initListView(_incompatibleList);
+	initListView(_disabledList);
 
 	switchDialog(0);
 
-	ETDTProc enableDlgTheme = (ETDTProc)::SendMessage(_hParent, NPPM_GETENABLETHEMETEXTUREFUNC, 0, 0);
-	if (enableDlgTheme)
-		enableDlgTheme(_hSelf, ETDT_ENABLETAB);
+	NppDarkMode::autoSubclassAndThemeChildControls(_hSelf);
 
-	goToCenter();
+	HWND hPluginListVersionNumber = ::GetDlgItem(_hSelf, IDC_PLUGINLIST_VERSIONNUMBER_STATIC);
+	::SetWindowText(hPluginListVersionNumber, _pluginListVersion.c_str());
+
+	_repoLink.init(_hInst, _hSelf);
+	_repoLink.create(::GetDlgItem(_hSelf, IDC_PLUGINLIST_ADDR), L"https://github.com/notepad-plus-plus/nppPluginList");
+
+	goToCenter(SWP_SHOWWINDOW | SWP_NOSIZE);
 }
 
 void PluginsAdminDlg::collectNppCurrentStatusInfos()
@@ -388,7 +240,7 @@ void PluginsAdminDlg::collectNppCurrentStatusInfos()
 
 	_nppCurrentStatus._isAppDataPluginsAllowed = ::SendMessage(_hParent, NPPM_GETAPPDATAPLUGINSALLOWED, 0, 0) == TRUE;
 	_nppCurrentStatus._appdataPath = nppParam.getAppDataNppDir();
-	generic_string programFilesPath = NppParameters::getSpecialFolderLocation(CSIDL_PROGRAM_FILES);
+	wstring programFilesPath = NppParameters::getSpecialFolderLocation(CSIDL_PROGRAM_FILES);
 	_nppCurrentStatus._isInProgramFiles = (_nppCurrentStatus._nppInstallPath.find(programFilesPath) == 0);
 
 }
@@ -398,7 +250,7 @@ vector<PluginUpdateInfo*> PluginViewList::fromUiIndexesToPluginInfos(const std::
 	std::vector<PluginUpdateInfo*> r;
 	size_t nb = _ui.nbItem();
 
-	for (auto i : uiIndexes)
+	for (const auto &i : uiIndexes)
 	{
 		if (i < nb)
 		{
@@ -413,87 +265,89 @@ PluginsAdminDlg::PluginsAdminDlg()
 	// Get wingup path
 	NppParameters& nppParameters = NppParameters::getInstance();
 	_updaterDir = nppParameters.getNppPath();
-	PathAppend(_updaterDir, TEXT("updater"));
+	pathAppend(_updaterDir, L"updater");
 	_updaterFullPath = _updaterDir;
-	PathAppend(_updaterFullPath, TEXT("gup.exe"));
+	pathAppend(_updaterFullPath, L"gup.exe");
 
 	// get plugin-list path
 	_pluginListFullPath = nppParameters.getPluginConfDir();
 
-#ifdef DEBUG // if not debug, then it's release
+#if !defined(NDEBUG)  // if not debug, then it's release
 	// load from nppPluginList.json instead of nppPluginList.dll
-	PathAppend(_pluginListFullPath, TEXT("nppPluginList.json"));
+	pathAppend(_pluginListFullPath, L"nppPluginList.json");
 #else //RELEASE
-	PathAppend(_pluginListFullPath, TEXT("nppPluginList.dll"));
+	pathAppend(_pluginListFullPath, L"nppPluginList.dll");
 #endif
 }
 
-generic_string PluginsAdminDlg::getPluginListVerStr() const
+wstring PluginsAdminDlg::getPluginListVerStr() const
 {
 	Version v;
 	v.setVersionFrom(_pluginListFullPath);
 	return v.toString();
 }
 
-bool PluginsAdminDlg::exitToInstallRemovePlugins(Operation op, const vector<PluginUpdateInfo*>& puis)
+bool PluginsAdminDlg::exitToInstallRemovePlugins(Operation op, const vector<PluginUpdateInfo*>& puis, const wstring& customRoot)
 {
-	generic_string opStr;
+	wstring opStr;
 	if (op == pa_install)
-		opStr = TEXT("-unzipTo ");
+		opStr = L"-unzipTo ";
 	else if (op == pa_update)
-		opStr = TEXT("-unzipTo -clean ");
+		opStr = L"-unzipTo -clean ";
 	else if (op == pa_remove)
-		opStr = TEXT("-clean ");
+		opStr = L"-clean ";
 	else
 		return false;
 
 	NppParameters& nppParameters = NppParameters::getInstance();
-	generic_string updaterDir = nppParameters.getNppPath();
-	updaterDir += TEXT("\\updater\\");
+	wstring updaterDir = nppParameters.getNppPath();
+	updaterDir += L"\\updater\\";
 
-	generic_string updaterFullPath = updaterDir + TEXT("gup.exe");
+	wstring updaterFullPath = updaterDir + L"gup.exe";
 
-	generic_string updaterParams = opStr;
+	wstring updaterParams = opStr;
 
-	TCHAR nppFullPath[MAX_PATH];
+	wchar_t nppFullPath[MAX_PATH]{};
 	::GetModuleFileName(NULL, nppFullPath, MAX_PATH);
-	updaterParams += TEXT("\"");
+	updaterParams += L"\"";
 	updaterParams += nppFullPath;
-	updaterParams += TEXT("\" ");
+	updaterParams += L"\" ";
 
-	updaterParams += TEXT("\"");
-	updaterParams += nppParameters.getPluginRootDir();
-	updaterParams += TEXT("\"");
+	// customRoot lets pa_remove operate on a folder other than the regular
+	// "plugins" directory - used to delete folders from "plugins\disabled".
+	updaterParams += L"\"";
+	updaterParams += customRoot.empty() ? nppParameters.getPluginRootDir() : customRoot;
+	updaterParams += L"\"";
 
-	for (auto i : puis)
+	for (const auto &i : puis)
 	{
 		if (op == pa_install || op == pa_update)
 		{
 			// add folder to operate
-			updaterParams += TEXT(" \"");
+			updaterParams += L" \"";
 			updaterParams += i->_folderName;
-			updaterParams += TEXT(" ");
+			updaterParams += L" ";
 			updaterParams += i->_repository;
-			updaterParams += TEXT(" ");
+			updaterParams += L" ";
 			updaterParams += i->_id;
-			updaterParams += TEXT("\"");
+			updaterParams += L"\"";
 		}
 		else // op == pa_remove
 		{
 			// add folder to operate
-			updaterParams += TEXT(" \"");
-			generic_string folderName = i->_folderName;
+			updaterParams += L" \"";
+			wstring folderName = i->_folderName;
 			if (folderName.empty())
 			{
-				auto lastindex = i->_displayName.find_last_of(TEXT("."));
-				if (lastindex != generic_string::npos)
+				auto lastindex = i->_displayName.find_last_of(L".");
+				if (lastindex != wstring::npos)
 					folderName = i->_displayName.substr(0, lastindex);
 				else
 					folderName = i->_displayName;	// This case will never occur, but in case if it occurs too
 													// just putting the plugin name, so that whole plugin system is not screewed.
 			}
 			updaterParams += folderName;
-			updaterParams += TEXT("\"");
+			updaterParams += L"\"";
 		}
 	}
 
@@ -501,8 +355,8 @@ bool PluginsAdminDlg::exitToInstallRemovePlugins(Operation op, const vector<Plug
 	NativeLangSpeaker *pNativeSpeaker = nppParameters.getNativeLangSpeaker();
 	auto res = pNativeSpeaker->messageBox("ExitToUpdatePlugins",
 		_hSelf,
-		TEXT("If you click YES, you will quit Notepad++ to continue the operations.\nNotepad++ will be restarted after all the operations are terminated.\nContinue?"),
-		TEXT("Notepad++ is about to exit"),
+		L"If you click YES, you will quit Notepad++ to continue the operations.\nNotepad++ will be restarted after all the operations are terminated.\nContinue?",
+		L"Notepad++ is about to exit",
 		MB_YESNO | MB_APPLMODAL);
 
 	if (res == IDYES)
@@ -522,6 +376,81 @@ bool PluginsAdminDlg::exitToInstallRemovePlugins(Operation op, const vector<Plug
 		nppParam.setWingupDir(updaterDir);
 
 		// Quite Notepad++ so just before quitting Notepad++ launches gup with needed arguments  
+		::PostMessage(_hParent, WM_COMMAND, IDM_FILE_EXIT, 0);
+	}
+
+	return true;
+}
+
+// Moves plugin folders between "plugins" and "plugins\disabled" (direction
+// depends on "op"), via gup's "-moveFolder" flag, then restarts
+// Notepad++ the same way exitToInstallRemovePlugins() does. The checked items
+// are already user-confirmed (checkbox selection), so no extra overwrite
+// prompt is needed here - gup always overwrites on conflict.
+bool PluginsAdminDlg::exitToDeactivateActivatePlugins(Operation op, const vector<PluginUpdateInfo*>& puis)
+{
+	if (op != pa_deactivate && op != pa_activate)
+		return false;
+
+	if (puis.empty())
+		return false;
+
+	NppParameters& nppParameters = NppParameters::getInstance();
+	wstring pluginsRootDir = nppParameters.getPluginRootDir();
+	wstring disabledRootDir = pluginsRootDir;
+	pathAppend(disabledRootDir, L"disabled");
+
+	wstring srcRoot = (op == pa_deactivate) ? pluginsRootDir : disabledRootDir;
+	wstring destRoot = (op == pa_deactivate) ? disabledRootDir : pluginsRootDir;
+
+	wstring updaterParams = L"-moveFolder ";
+
+	wchar_t nppFullPath[MAX_PATH]{};
+	::GetModuleFileName(NULL, nppFullPath, MAX_PATH);
+	updaterParams += L"\"";
+	updaterParams += nppFullPath;
+	updaterParams += L"\" ";
+
+	updaterParams += L"\"";
+	updaterParams += srcRoot;
+	updaterParams += L"\" ";
+
+	updaterParams += L"\"";
+	updaterParams += destRoot;
+	updaterParams += L"\"";
+
+	for (const auto& pui : puis)
+	{
+		wstring folderName = pui->_folderName;
+		if (folderName.empty())
+		{
+			auto lastindex = pui->_displayName.find_last_of(L".");
+			folderName = (lastindex != wstring::npos) ? pui->_displayName.substr(0, lastindex) : pui->_displayName;
+		}
+
+		updaterParams += L" \"";
+		updaterParams += folderName;
+		updaterParams += L"\"";
+	}
+
+	// Ask user's confirmation - same restart warning as install/update/remove
+	NativeLangSpeaker* pNativeSpeaker = nppParameters.getNativeLangSpeaker();
+	auto res = pNativeSpeaker->messageBox("ExitToUpdatePlugins",
+		_hSelf,
+		L"If you click YES, you will quit Notepad++ to continue the operations.\nNotepad++ will be restarted after all the operations are terminated.\nContinue?",
+		L"Notepad++ is about to exit",
+		MB_YESNO | MB_APPLMODAL);
+
+	if (res == IDYES)
+	{
+		// destination folder must exist before gup tries to move things into it
+		if (!doesDirectoryExist(destRoot.c_str()))
+			::CreateDirectory(destRoot.c_str(), NULL);
+
+		nppParameters.setWingupFullPath(_updaterFullPath);
+		nppParameters.setWingupParams(updaterParams);
+		nppParameters.setWingupDir(_updaterDir);
+
 		::PostMessage(_hParent, WM_COMMAND, IDM_FILE_EXIT, 0);
 	}
 
@@ -548,46 +477,96 @@ bool PluginsAdminDlg::updatePlugins()
 	return exitToInstallRemovePlugins(pa_update, puis);
 }
 
-bool PluginsAdminDlg::removePlugins()
+bool PluginsAdminDlg::removePlugins(int iTab)
 {
 	// Need to exit Notepad++
 
-	vector<size_t> indexes = _installedList.getCheckedIndexes();
-	vector<PluginUpdateInfo*> puis = _installedList.fromUiIndexesToPluginInfos(indexes);
+	wstring disabledRootDir;
+	PluginViewList* pList = nullptr;
+	switch (iTab)
+	{
+		case 2: // Installed
+		{
+			pList = &_installedList;
+		}
+		break;
 
-	return exitToInstallRemovePlugins(pa_remove, puis);
+		case 3: // Incompatible{
+		{
+			pList = &_incompatibleList;
+		}
+		break;
+
+		case 4: // Deactivated
+		{
+			pList = &_disabledList;
+
+			NppParameters& nppParameters = NppParameters::getInstance();
+			disabledRootDir = nppParameters.getPluginRootDir();
+			pathAppend(disabledRootDir, L"disabled");
+		}
+		break;
+
+		default:
+			return false;
+	}
+
+	vector<size_t> indexes = pList->getCheckedIndexes();
+	vector<PluginUpdateInfo*> puis = pList->fromUiIndexesToPluginInfos(indexes);
+
+	return exitToInstallRemovePlugins(pa_remove, puis, disabledRootDir);
 }
 
-void PluginsAdminDlg::changeTabName(LIST_TYPE index, const TCHAR *name2change)
+bool PluginsAdminDlg::enableOrDisablePlugins(Operation op)
 {
-	TCITEM tie;
+	// Need to exit Notepad++
+
+	PluginViewList* pList = nullptr;
+	if (op == pa_deactivate)
+		pList = &_installedList;
+	else if (op == pa_activate)
+		pList = &_disabledList;
+	else
+		return false;
+
+	vector<size_t> indexes = pList->getCheckedIndexes();
+	vector<PluginUpdateInfo*> puis = pList->fromUiIndexesToPluginInfos(indexes);
+
+	return exitToDeactivateActivatePlugins(op, puis);
+}
+
+void PluginsAdminDlg::changeTabName(LIST_TYPE index, wchar_t* name2change)
+{
+	TCITEM tie{};
 	tie.mask = TCIF_TEXT;
-	tie.pszText = (TCHAR *)name2change;
+	tie.pszText = name2change;
 	TabCtrl_SetItem(_tab.getHSelf(), index, &tie);
 
-	TCHAR label[MAX_PATH];
+	wchar_t label[MAX_PATH]{};
 	_tab.getCurrentTitle(label, MAX_PATH);
 	::SetWindowText(_hSelf, label);
 }
 
-void PluginsAdminDlg::changeColumnName(COLUMN_TYPE index, const TCHAR *name2change)
+void PluginsAdminDlg::changeColumnName(COLUMN_TYPE index, const wchar_t *name2change)
 {
 	_availableList.changeColumnName(index, name2change);
 	_updateList.changeColumnName(index, name2change);
 	_installedList.changeColumnName(index, name2change);
+	_incompatibleList.changeColumnName(index, name2change);
+	_disabledList.changeColumnName(index, name2change);
 }
 
-void PluginViewList::changeColumnName(COLUMN_TYPE index, const TCHAR *name2change)
+void PluginViewList::changeColumnName(COLUMN_TYPE index, const wchar_t *name2change)
 {
 	_ui.setColumnText(index, name2change);
 }
 
-bool PluginViewList::removeFromFolderName(const generic_string& folderName)
+bool PluginViewList::removeFromFolderName(const wstring& folderName)
 {
 
 	for (size_t i = 0; i < _ui.nbItem(); ++i)
 	{
-		PluginUpdateInfo* pi = getPluginInfoFromUiIndex(i);
+		const PluginUpdateInfo* pi = getPluginInfoFromUiIndex(i);
 		if (pi->_folderName == folderName)
 		{
 			if (!_ui.removeFromIndex(i))
@@ -610,23 +589,100 @@ void PluginViewList::pushBack(PluginUpdateInfo* pi)
 {
 	_list.push_back(pi);
 
-	vector<generic_string> values2Add;
+	vector<wstring> values2Add;
 	values2Add.push_back(pi->_displayName);
 	Version v = pi->_version;
 	values2Add.push_back(v.toString());
-	//values2Add.push_back(TEXT("Yes"));
 
 	// add in order
 	size_t i = _ui.findAlphabeticalOrderPos(pi->_displayName, _sortType == DISPLAY_NAME_ALPHABET_ENCREASE ? _ui.sortEncrease : _ui.sortDecrease);
 	_ui.addLine(values2Add, reinterpret_cast<LPARAM>(pi), static_cast<int>(i));
 }
 
-bool loadFromJson(PluginViewList & pl, const json& j)
+// intervalVerStr format:
+// 
+// "6.9"          : exact version 6.9
+// "[4.2,6.6.6]"  : from version 4.2 to 6.6.6 inclusive
+// "[8.3,]"       : any version from 8.3 to the latest one
+// "[,8.2.1]"     : 8.2.1 and any previous version
+//
+static std::pair<Version, Version> getIntervalVersions(std::wstring intervalVerStr)
+{
+	std::pair<Version, Version> result;
+
+	if (intervalVerStr.empty())
+		return result;
+
+	const size_t indexEnd = intervalVerStr.length() - 1;
+	if (intervalVerStr[0] == L'[' && intervalVerStr[indexEnd] == L']') // interval versions format
+	{
+		wstring cleanIntervalVerStr = intervalVerStr.substr(1, indexEnd - 1);
+		vector<wstring> versionVect;
+		cutStringBy(cleanIntervalVerStr.c_str(), versionVect, L',', true);
+		if (versionVect.size() == 2)
+		{
+			if (!versionVect[0].empty() && !versionVect[1].empty()) // "[4.2,6.6.6]" : from version 4.2 to 6.6.6 inclusive
+			{
+				result.first = Version(versionVect[0]);
+				result.second = Version(versionVect[1]);
+			}
+			else if (!versionVect[0].empty() && versionVect[1].empty()) // "[8.3,]" : any version from 8.3 to the latest one
+			{
+				result.first = Version(versionVect[0]);
+			}
+			else if (versionVect[0].empty() && !versionVect[1].empty()) // "[,8.2.1]" : 8.2.1 and any previous version
+			{
+				result.second = Version(versionVect[1]);
+			}
+		}
+	}
+	else if (intervalVerStr[0] != L'[' && intervalVerStr[indexEnd] != L']') // one version format -> "6.9" : exact version 6.9
+	{
+		result.first = Version(intervalVerStr);
+		result.second = Version(intervalVerStr);
+	}
+	else // invalid format
+	{
+		// do nothing
+	}
+
+	return result;
+}
+
+// twoIntervalVerStr format:
+// "[4.2,6.6.6][6.4,8.9]"  : The 1st interval from version 4.2 to 6.6.6 inclusive, the 2nd interval from version 6.4 to 8.9
+// "[8.3,][6.9,6.9]"       : The 1st interval any version from 8.3 to the latest version, the 2nd interval present only version 6.9
+// "[,8.2.1][4.4,]"        : The 1st interval 8.2.1 and any previous version, , the 2nd interval any version from 4.4 to the latest version
+static std::pair<std::pair<Version, Version>, std::pair<Version, Version>> getTwoIntervalVersions(const std::wstring& twoIntervalVerStr)
+{
+	std::pair<std::pair<Version, Version>, std::pair<Version, Version>> r;
+	wstring sep = L"][";
+	wstring::size_type pos = twoIntervalVerStr.find(sep, 0);
+	if (pos == string::npos)
+		return r;
+
+	wstring intervalStr1 = twoIntervalVerStr.substr(0, pos + 1);
+	wstring intervalStr2 = twoIntervalVerStr.substr(pos + 1, twoIntervalVerStr.length() - pos + 1);
+
+	r.first = getIntervalVersions(intervalStr1);
+	r.second = getIntervalVersions(intervalStr2);
+
+	return r;
+}
+
+static bool loadFromJson(std::vector<PluginUpdateInfo*>& pl, std::wstring& verStr, const json& j)
 {
 	if (j.empty())
 		return false;
 
 	WcharMbcsConvertor& wmc = WcharMbcsConvertor::getInstance();
+
+	json jVerStr = j["version"];
+	if (jVerStr.empty() || jVerStr.type() != json::value_t::string)
+		return false;
+
+	string s = jVerStr.get<std::string>();
+	verStr = wmc.char2wchar(s.c_str(), CP_ACP);
 
 	json jArray = j["npp-plugins"];
 	if (jArray.empty() || jArray.type() != json::value_t::array)
@@ -635,7 +691,6 @@ bool loadFromJson(PluginViewList & pl, const json& j)
 	for (const auto& i : jArray)
 	{
 		try {
-			//std::unique_ptr<PluginUpdateInfo*> pi = make_unique<PluginUpdateInfo*>();
 			PluginUpdateInfo* pi = new PluginUpdateInfo();
 
 			string valStr = i.at("folder-name").get<std::string>();
@@ -653,34 +708,74 @@ bool loadFromJson(PluginViewList & pl, const json& j)
 			valStr = i.at("id").get<std::string>();
 			pi->_id = wmc.char2wchar(valStr.c_str(), CP_ACP);
 
-			valStr = i.at("version").get<std::string>();
-			generic_string newValStr(valStr.begin(), valStr.end());
-			pi->_version = Version(newValStr);
+			try {
+				valStr = i.at("version").get<std::string>();
+				wstring newValStr(valStr.begin(), valStr.end());
+				pi->_version = Version(newValStr);
 
+				if (i.contains("npp-compatible-versions"))
+				{
+					json jNppCompatibleVer = i["npp-compatible-versions"];
+
+					string versionsStr = jNppCompatibleVer.get<std::string>();
+					wstring nppCompatibleVersionStr(versionsStr.begin(), versionsStr.end());
+					pi->_nppCompatibleVersions = getIntervalVersions(nppCompatibleVersionStr);
+				}
+
+				if (i.contains("old-versions-compatibility"))
+				{
+					json jOldVerCompatibility = i["old-versions-compatibility"];
+
+					string versionsStr = jOldVerCompatibility.get<std::string>();
+					wstring oldVerCompatibilityStr(versionsStr.begin(), versionsStr.end());
+					pi->_oldVersionCompatibility = getTwoIntervalVersions(oldVerCompatibilityStr);
+				}
+			}
+			catch (const wstring& exceptionStr)
+			{
+				wstring msg = pi->_displayName;
+				msg += L": ";
+				throw msg + exceptionStr;
+			}
 			valStr = i.at("repository").get<std::string>();
 			pi->_repository = wmc.char2wchar(valStr.c_str(), CP_ACP);
 
 			valStr = i.at("homepage").get<std::string>();
 			pi->_homepage = wmc.char2wchar(valStr.c_str(), CP_ACP);
 
-
-			pl.pushBack(pi);
+			pl.push_back(pi);
 		}
-		catch (...) // Every field is mandatory. If one of property is missing, an exception is thrown then this plugin will be ignored
+#if !defined(NDEBUG) 
+		catch (const wstring& exceptionStr)
 		{
+			::MessageBox(NULL, exceptionStr.c_str(), L"Exception caught in: PluginsAdmin loadFromJson()", MB_ICONERROR);
+			continue;
+		}
+
+		catch (std::exception& e)
+		{
+			::MessageBoxA(NULL, e.what(), "Exception caught in: PluginsAdmin loadFromJson()", MB_ICONERROR);
+			continue;
+		}
+#endif
+		catch (...) // If one of mandatory properties is missing or with the incorrect format, an exception is thrown then this plugin will be ignored
+		{
+#if !defined(NDEBUG) 
+			::MessageBoxA(NULL, "An unknown exception is just caught", "Unknown Exception", MB_OK);
+#endif
 			continue; 
 		}
 	}
 	return true;
 }
 
-PluginUpdateInfo::PluginUpdateInfo(const generic_string& fullFilePath, const generic_string& filename)
+PluginUpdateInfo::PluginUpdateInfo(const std::wstring& fullFilePath, const std::wstring& fileName)
 {
-	if (!::PathFileExists(fullFilePath.c_str()))
+	if (!doesFileExist(fullFilePath.c_str()))
 		return;
 
 	_fullFilePath = fullFilePath;
-	_displayName = filename;
+	_displayName = fileName;
 
 	std::string content = getFileContent(fullFilePath.c_str());
 	if (content.empty())
@@ -689,10 +784,7 @@ PluginUpdateInfo::PluginUpdateInfo(const generic_string& fullFilePath, const gen
 	_version.setVersionFrom(fullFilePath);
 }
 
-typedef const char * (__cdecl * PFUNCGETPLUGINLIST)();
-
-
-bool PluginsAdminDlg::isValide()
+bool PluginsAdminDlg::initFromJson()
 {
 	// GUP.exe doesn't work under XP
 	winVer winVersion = (NppParameters::getInstance()).getWinVersion();
@@ -701,60 +793,49 @@ bool PluginsAdminDlg::isValide()
 		return false;
 	}
 
-	if (!::PathFileExists(_pluginListFullPath.c_str()))
+	if (!doesFileExist(_pluginListFullPath.c_str()))
 	{
 		return false;
 	}
 
-	if (!::PathFileExists(_updaterFullPath.c_str()))
+	if (!doesFileExist(_updaterFullPath.c_str()))
 	{
 		return false;
 	}
 
-#ifdef DEBUG // if not debug, then it's release
+	json j;
+
+#if !defined(NDEBUG) // if not debug, then it's release
 	
-	return true;
+	// load from nppPluginList.json instead of nppPluginList.dll
+#ifdef __MINGW32__
+	ifstream nppPluginListJson(wstring2string(_pluginListFullPath, CP_UTF8));
+#else // MSVC supports UTF-16 path names in file stream constructors 
+	ifstream nppPluginListJson(_pluginListFullPath);
+#endif
+	nppPluginListJson >> j;
 
 #else //RELEASE
 
 	// check the signature on default location : %APPDATA%\Notepad++\plugins\config\pl\nppPluginList.dll or NPP_INST_DIR\plugins\config\pl\nppPluginList.dll
 	
-	SecurityGard securityGard;
-	bool isOK = securityGard.checkModule(_pluginListFullPath, nm_pluginList);
+	SecurityGuard securityGuard;
+	bool isSecured = securityGuard.checkModule(_pluginListFullPath, nm_pluginList);
 
-	if (!isOK)
-		return isOK;
+	if (!isSecured)
+		return false;
 
-	isOK = securityGard.checkModule(_updaterFullPath, nm_gup);
-	return isOK;
-#endif
-}
+	isSecured = securityGuard.checkModule(_updaterFullPath, nm_gup);
 
-bool PluginsAdminDlg::updateListAndLoadFromJson()
-{
-	HMODULE hLib = NULL;
-
-	try
+	if (isSecured)
 	{
-		if (!isValide())
-			return false;
-
-		json j;
-
-#ifdef DEBUG // if not debug, then it's release
-
-		// load from nppPluginList.json instead of nppPluginList.dll
-		ifstream nppPluginListJson(_pluginListFullPath);
-		nppPluginListJson >> j;
-
-#else //RELEASE
-
+		HMODULE hLib = NULL;
 		hLib = ::LoadLibraryEx(_pluginListFullPath.c_str(), 0, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE);
 
 		if (!hLib)
 		{
 			// Error treatment
-			//printStr(TEXT("LoadLibrary PB!!!"));
+			//printStr(L"LoadLibrary PB!!!");
 			return false;
 		}
 
@@ -783,39 +864,181 @@ bool PluginsAdminDlg::updateListAndLoadFromJson()
 
 		delete[] buffer;
 
-#endif
-		// if absent then download it
-
-
-		// check the update for nppPluginList.json
-
-
-		// download update if present
-
-
-		// load pl.json
-		// 
-
-		loadFromJson(_availableList, j);
-
-		// initialize update list view
-		checkUpdates();
-
-		// initialize installed list view
-		loadFromPluginInfos();
-
 		::FreeLibrary(hLib);
-		return true;
 	}
-	catch (...)
-	{
-		// whichever exception
-		if (hLib)
-			::FreeLibrary(hLib);
-		return false;
-	}
+#endif
+
+	
+	return loadFromJson(_availableList._list, _pluginListVersion, j);
 }
 
+bool PluginsAdminDlg::updateList()
+{
+	// initialize the primary view with the plugin list loaded from json 
+	initAvailablePluginsViewFromList();
+
+	// initialize incompatible list view
+	initIncompatiblePluginList();
+
+	// initialize installed list view
+	loadFromPluginInfos();
+
+	// initialize deactivated list view (scanned from "plugins\disabled")
+	initDisabledPluginList();
+
+	return true;
+}
+
+
+bool PluginsAdminDlg::initAvailablePluginsViewFromList()
+{
+	wchar_t nppFullPathName[MAX_PATH]{};
+	GetModuleFileName(NULL, nppFullPathName, MAX_PATH);
+
+	Version nppVer;
+	nppVer.setVersionFrom(nppFullPathName);
+
+	for (const auto& i : _availableList._list)
+	{
+		bool isCompatible = nppVer.isCompatibleTo(i->_nppCompatibleVersions.first, i->_nppCompatibleVersions.second);
+
+		if (isCompatible)
+		{
+			vector<wstring> values2Add;
+			values2Add.push_back(i->_displayName);
+			Version v = i->_version;
+			values2Add.push_back(v.toString());
+
+			// add in order
+			size_t j = _availableList._ui.findAlphabeticalOrderPos(i->_displayName, _availableList._sortType == DISPLAY_NAME_ALPHABET_ENCREASE ? ListView::sortEncrease : ListView::sortDecrease);
+			_availableList._ui.addLine(values2Add, reinterpret_cast<LPARAM>(i), static_cast<int>(j));
+		}
+	}
+
+	return true;
+}
+
+
+bool PluginsAdminDlg::initIncompatiblePluginList()
+{
+	wchar_t nppFullPathName[MAX_PATH]{};
+	GetModuleFileName(NULL, nppFullPathName, MAX_PATH);
+
+	Version nppVer;
+	nppVer.setVersionFrom(nppFullPathName);
+
+	for (const auto& i : _incompatibleList._list)
+	{
+		vector<wstring> values2Add;
+		values2Add.push_back(i->_displayName);
+		Version v = i->_version;
+		values2Add.push_back(v.toString());
+
+		// add in order
+		size_t j = _incompatibleList._ui.findAlphabeticalOrderPos(i->_displayName, _incompatibleList._sortType == DISPLAY_NAME_ALPHABET_ENCREASE ? ListView::sortEncrease : ListView::sortDecrease);
+		_incompatibleList._ui.addLine(values2Add, reinterpret_cast<LPARAM>(i), static_cast<int>(j));
+	}
+
+	return true;
+}
+
+// Scans "plugins\disabled" (a subfolder of the plugins root dir, excluded from
+// plugin loading in PluginsManager::loadPlugins()) and builds one PluginUpdateInfo
+// entry per deactivated plugin folder found there.
+// Unlike loadFromPluginInfos(), this does NOT go through PluginsManager, since
+// deactivated plugins are, by definition, not loaded into memory.
+//
+// Mirrors what loadFromPluginInfos() does for the Installed tab:
+//  - if the folder name matches an entry in _availableList, its description/
+//    author/homepage/etc. are copied over (so the info panel isn't blank), and
+//    the entry is hidden from the Available tab (it's still "installed", just
+//    not active) ;
+//  - if the on-disk dll version is older than the one in _availableList, a copy
+//    is also pushed to _updateList, same as for a regular installed plugin ;
+//  - if no match is found (removed from / never in the plugin list), a fallback
+//    "information not available" description is used instead of leaving it blank.
+bool PluginsAdminDlg::initDisabledPluginList()
+{
+	NppParameters& nppParameters = NppParameters::getInstance();
+	wstring disabledRootDir = nppParameters.getPluginRootDir();
+	pathAppend(disabledRootDir, L"disabled");
+
+	if (!doesDirectoryExist(disabledRootDir.c_str()))
+		return true; // nothing has been deactivated yet - not an error
+
+	wstring searchPath = disabledRootDir;
+	pathAppend(searchPath, L"*");
+
+	WIN32_FIND_DATA findData{};
+	HANDLE hFind = ::FindFirstFile(searchPath.c_str(), &findData);
+	if (hFind == INVALID_HANDLE_VALUE)
+		return true;
+
+	do
+	{
+		if (!(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			continue;
+
+		const wstring folderName = findData.cFileName;
+		if (folderName == L"." || folderName == L"..")
+			continue;
+
+		PluginUpdateInfo* pui = nullptr;
+
+		int availListIndex = 0;
+		PluginUpdateInfo* foundInAvailable = _availableList.findPluginInfoFromFolderName(folderName, availListIndex);
+
+		if (foundInAvailable)
+		{
+			// reuse the descriptive metadata already loaded from nppPluginList
+			pui = new PluginUpdateInfo(*foundInAvailable);
+
+			// a deactivated plugin is still, in a broader sense, "installed" -
+			// don't also offer it for install on the Available tab
+			_availableList.hideFromListIndex(availListIndex);
+		}
+		else
+		{
+			pui = new PluginUpdateInfo();
+			pui->_displayName = folderName;
+			pui->_description = L"Information is not available for outdated or unregistered plugins..";
+		}
+		pui->_folderName = folderName;
+
+		// deactivated plugin layout mirrors the regular plugin folder layout:
+		// plugins\disabled\PluginName\PluginName.dll
+		wstring pluginDllPath = disabledRootDir;
+		pathAppend(pluginDllPath, folderName);
+		pathAppend(pluginDllPath, folderName + L".dll");
+
+		if (doesFileExist(pluginDllPath.c_str()))
+		{
+			pui->_fullFilePath = pluginDllPath;
+			pui->_version.setVersionFrom(pluginDllPath);
+
+			// same mechanism as the Installed tab: if the on-disk version is older
+			// than the one in the plugin list, surface it on the Updates tab too
+			// but only if this plugin has no active (loaded) copy in _installedList.
+			int installedListIndex = 0;
+			bool hasActiveInstalledCopy = (_installedList.findPluginInfoFromFolderName(folderName, installedListIndex) != nullptr);
+
+			if (!hasActiveInstalledCopy && foundInAvailable && pui->_version < foundInAvailable->_version)
+			{
+				PluginUpdateInfo* pui2 = new PluginUpdateInfo(*foundInAvailable);
+				_updateList.pushBack(pui2);
+			}
+		}
+		// else: no dll found on disk (unusual) - keep the entry anyway so the
+		// user can still see it and Activate/Remove it from the UI
+
+		_disabledList.pushBack(pui);
+
+	} while (::FindNextFile(hFind, &findData));
+
+	::FindClose(hFind);
+
+	return true;
+}
 
 bool PluginsAdminDlg::loadFromPluginInfos()
 {
@@ -830,7 +1053,7 @@ bool PluginsAdminDlg::loadFromPluginInfos()
 			continue;
 
 		// user file name (without ext. to find whole info in available list
-		TCHAR fnNoExt[MAX_PATH];
+		wchar_t fnNoExt[MAX_PATH]{};
 		wcscpy_s(fnNoExt, i._fileName.c_str());
 		::PathRemoveExtension(fnNoExt);
 
@@ -862,10 +1085,31 @@ bool PluginsAdminDlg::loadFromPluginInfos()
 		}
 	}
 
+	// Search from unloaded incompatible plugins
+	for (size_t j = 0, nb = _incompatibleList.nbItem(); j < nb; j++)
+	{
+		const PluginUpdateInfo* incompatiblePluginInfo = _incompatibleList.getPluginInfoFromUiIndex(j);
+		int listIndex;
+		PluginUpdateInfo* foundInfoOfAvailable = _availableList.findPluginInfoFromFolderName(incompatiblePluginInfo->_folderName, listIndex);
+
+		if (foundInfoOfAvailable)
+		{
+			// if the incompatible plugin version is smaller than the one on the available list, put it in the update list
+			if (foundInfoOfAvailable->_version > incompatiblePluginInfo->_version)
+			{
+				// Hide it from the available list
+				_availableList.hideFromListIndex(listIndex);
+
+				PluginUpdateInfo* pui = new PluginUpdateInfo(*foundInfoOfAvailable);
+				_updateList.pushBack(pui);
+			}
+		}
+	}
+
 	return true;
 }
 
-PluginUpdateInfo* PluginViewList::findPluginInfoFromFolderName(const generic_string& folderName, int& index) const
+PluginUpdateInfo* PluginViewList::findPluginInfoFromFolderName(const wstring& folderName, int& index) const
 {
 	index = 0;
 	for (const auto& i : _list)
@@ -949,17 +1193,17 @@ bool PluginViewList::hideFromPluginInfoPtr(PluginUpdateInfo* pluginInfo2hide)
 	return false;
 }
 
-bool PluginViewList::restore(const generic_string& folderName)
+bool PluginViewList::restore(const wstring& folderName)
 {
-	for (auto i : _list)
+	for (const auto &i : _list)
 	{
 		if (i->_folderName == folderName)
 		{
-			vector<generic_string> values2Add;
+			vector<wstring> values2Add;
 			values2Add.push_back(i->_displayName);
 			Version v = i->_version;
 			values2Add.push_back(v.toString());
-			values2Add.push_back(TEXT("Yes"));
+			values2Add.push_back(L"Yes");
 			_ui.addLine(values2Add, reinterpret_cast<LPARAM>(i));
 
 			i->_isVisible = true;
@@ -989,36 +1233,56 @@ bool PluginViewList::hideFromListIndex(size_t index2hide)
 	return true;
 }
 
-bool PluginsAdminDlg::checkUpdates()
-{
-	return true;
-}
-
 // begin insentive-case search from the second key-in character
 bool PluginsAdminDlg::searchInPlugins(bool isNextMode) const
 {
-	const int maxLen = 256;
-	TCHAR txt2search[maxLen];
+	static constexpr int maxLen = 256;
+	wchar_t txt2search[maxLen]{};
 	::GetDlgItemText(_hSelf, IDC_PLUGINADM_SEARCH_EDIT, txt2search, maxLen);
-	if (lstrlen(txt2search) < 2)
+	if (std::wcslen(txt2search) < 2)
 		return false;
 
-	long foundIndex = searchInNamesFromCurrentSel(txt2search, isNextMode);
+	HWND tabHandle = _tab.getHSelf();
+	int inWhichTab = int(::SendMessage(tabHandle, TCM_GETCURSEL, 0, 0));
+
+	const PluginViewList* inWhichList = nullptr;
+	switch (inWhichTab)
+	{
+	case 4:
+		inWhichList = &_disabledList;
+		break;
+	case 3:
+		inWhichList = &_incompatibleList;
+		break;
+	case 2:
+		inWhichList = &_installedList;
+		break;
+	case 1:
+		inWhichList = &_updateList;
+		break;
+	case 0:
+	default:
+		inWhichList = &_availableList;
+		break;
+	}
+
+
+	long foundIndex = searchInNamesFromCurrentSel(*inWhichList, txt2search, isNextMode);
 	if (foundIndex == -1)
-		foundIndex = searchInDescsFromCurrentSel(txt2search, isNextMode);
+		foundIndex = searchInDescsFromCurrentSel(*inWhichList, txt2search, isNextMode);
 
 	if (foundIndex == -1)
 		return false;
 
-	_availableList.setSelection(foundIndex);
+	inWhichList->setSelection(foundIndex);
 
 	return true;
 }
 
 void PluginsAdminDlg::switchDialog(int indexToSwitch)
 {
-	generic_string desc;
-	bool showAvailable, showUpdate, showInstalled;
+	wstring desc;
+	bool showAvailable, showUpdate, showInstalled, showIncompatibile, showDisabled;
 	switch (indexToSwitch)
 	{
 		case 0: // available plugins
@@ -1026,6 +1290,8 @@ void PluginsAdminDlg::switchDialog(int indexToSwitch)
 			showAvailable = true;
 			showUpdate = false;
 			showInstalled = false;
+			showIncompatibile = false;
+			showDisabled = false;
 
 			long infoIndex = _availableList.getSelectedIndex();
 			if (infoIndex != -1 && infoIndex < static_cast<long>(_availableList.nbItem()))
@@ -1038,6 +1304,8 @@ void PluginsAdminDlg::switchDialog(int indexToSwitch)
 			showAvailable = false;
 			showUpdate = true;
 			showInstalled = false;
+			showIncompatibile = false;
+			showDisabled = false;
 			
 			long infoIndex = _updateList.getSelectedIndex();
 			if (infoIndex != -1 && infoIndex < static_cast<long>(_updateList.nbItem()))
@@ -1050,10 +1318,40 @@ void PluginsAdminDlg::switchDialog(int indexToSwitch)
 			showAvailable = false;
 			showUpdate = false;
 			showInstalled = true;
+			showIncompatibile = false;
+			showDisabled = false;
 
 			long infoIndex = _installedList.getSelectedIndex();
 			if (infoIndex != -1 && infoIndex < static_cast<long>(_installedList.nbItem()))
 				desc = _installedList.getPluginInfoFromUiIndex(infoIndex)->describe();
+		}
+		break;
+
+		case 3: // incompatible plugins
+		{
+			showAvailable = false;
+			showUpdate = false;
+			showInstalled = false;
+			showIncompatibile = true;
+			showDisabled = false;
+
+			long infoIndex = _incompatibleList.getSelectedIndex();
+			if (infoIndex != -1 && infoIndex < static_cast<long>(_incompatibleList.nbItem()))
+				desc = _incompatibleList.getPluginInfoFromUiIndex(infoIndex)->_description;
+		}
+		break;
+
+		case 4: // deactivated plugins
+		{
+			showAvailable = false;
+			showUpdate = false;
+			showInstalled = false;
+			showIncompatibile = false;
+			showDisabled = true;
+
+			long infoIndex = _disabledList.getSelectedIndex();
+			if (infoIndex != -1 && infoIndex < static_cast<long>(_disabledList.nbItem()))
+				desc = _disabledList.getPluginInfoFromUiIndex(infoIndex)->describe();
 		}
 		break;
 
@@ -1064,12 +1362,16 @@ void PluginsAdminDlg::switchDialog(int indexToSwitch)
 	_availableList.displayView(showAvailable);
 	_updateList.displayView(showUpdate);
 	_installedList.displayView(showInstalled);
+	_incompatibleList.displayView(showIncompatibile);
+	_disabledList.displayView(showDisabled);
 
 	::SetDlgItemText(_hSelf, IDC_PLUGINADM_EDIT, desc.c_str());
 
 	HWND hInstallButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_INSTALL);
 	HWND hUpdateButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_UPDATE);
 	HWND hRemoveButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_REMOVE);
+	HWND hDeactivateButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_DEACTIVATE);
+	HWND hActivateButton = ::GetDlgItem(_hSelf, IDC_PLUGINADM_ACTIVATE);
 
 	::ShowWindow(hInstallButton, showAvailable ? SW_SHOW : SW_HIDE);
 	if (showAvailable)
@@ -1087,25 +1389,113 @@ void PluginsAdminDlg::switchDialog(int indexToSwitch)
 	}
 	::EnableWindow(hUpdateButton, showUpdate);
 
-	::ShowWindow(hRemoveButton, showInstalled ? SW_SHOW : SW_HIDE);
+	// IDC_PLUGINADM_REMOVE is shared by 3 tabs: Installed, Incompatible, Disabled
+	// (the dispatch to the right removeXxxPlugins() happens in WM_COMMAND, by
+	// checking the currently selected tab)
+	const bool showRemove = showInstalled || showIncompatibile || showDisabled;
+	::ShowWindow(hRemoveButton, showRemove ? SW_SHOW : SW_HIDE);
+
+	// Installed tab drives two buttons at once: Remove and Deactivate
+	::ShowWindow(hDeactivateButton, showInstalled ? SW_SHOW : SW_HIDE);
+	// Disabled tab drives two buttons at once: Activate and Remove
+	::ShowWindow(hActivateButton, showDisabled ? SW_SHOW : SW_HIDE);
+
 	if (showInstalled)
 	{
 		vector<size_t> checkedArray = _installedList.getCheckedIndexes();
-		showInstalled = checkedArray.size() > 0;
+		bool hasChecked = checkedArray.size() > 0;
+		::EnableWindow(hRemoveButton, hasChecked);
+		::EnableWindow(hDeactivateButton, hasChecked);
 	}
-	::EnableWindow(hRemoveButton, showInstalled);
+	else if (showIncompatibile)
+	{
+		vector<size_t> checkedArray = _incompatibleList.getCheckedIndexes();
+		::EnableWindow(hRemoveButton, checkedArray.size() > 0);
+	}
+	else if (showDisabled)
+	{
+		vector<size_t> checkedArray = _disabledList.getCheckedIndexes();
+		bool hasChecked = checkedArray.size() > 0;
+		::EnableWindow(hRemoveButton, hasChecked);
+		::EnableWindow(hActivateButton, hasChecked);
+	}
+	else
+	{
+		::EnableWindow(hRemoveButton, FALSE);
+		::EnableWindow(hDeactivateButton, FALSE);
+		::EnableWindow(hActivateButton, FALSE);
+	}
 }
 
-INT_PTR CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
+intptr_t CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch (message)
 	{
-        case WM_INITDIALOG :
+		case WM_CTLCOLOREDIT:
 		{
+			return NppDarkMode::onCtlColorCtrl(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORDLG:
+		{
+			return NppDarkMode::onCtlColorDlg(reinterpret_cast<HDC>(wParam));
+		}
+
+		case WM_CTLCOLORSTATIC:
+		{
+			if (NppDarkMode::isEnabled())
+			{
+				const int dlgCtrlID = ::GetDlgCtrlID(reinterpret_cast<HWND>(lParam));
+				if (dlgCtrlID == IDC_PLUGINADM_EDIT)
+				{
+					return NppDarkMode::onCtlColor(reinterpret_cast<HDC>(wParam));
+				}
+				return NppDarkMode::onCtlColorDlg(reinterpret_cast<HDC>(wParam));
+			}
+			break;
+		}
+
+		case WM_PRINTCLIENT:
+		{
+			if (NppDarkMode::isEnabled())
+			{
+				return TRUE;
+			}
+			break;
+		}
+
+		case NPPM_INTERNAL_REFRESHDARKMODE:
+		{
+			NppDarkMode::autoThemeChildControls(_hSelf);
 			return TRUE;
 		}
 
-		case WM_COMMAND :
+		case WM_DPICHANGED:
+		{
+			_dpiManager.setDpiWP(wParam);
+			auto hFont = reinterpret_cast<HFONT>(::SendMessage(_hSelf, WM_GETFONT, 0, 0));
+
+			const size_t szColVer = _dpiManager.scale(100);
+			const size_t szColName = szColVer * 2;
+
+			auto setListViewSize = [&](PluginViewList& list) -> void {
+				ListView_SetColumnWidth(list.getViewHwnd(), 0, szColName);
+				ListView_SetColumnWidth(list.getViewHwnd(), 1, szColVer);
+				::SendMessage(list.getViewHwnd(), WM_SETFONT, reinterpret_cast<WPARAM>(hFont), MAKELPARAM(TRUE, 0));
+			};
+			
+			setListViewSize(_availableList);
+			setListViewSize(_updateList);
+			setListViewSize(_installedList);
+			setListViewSize(_incompatibleList);
+			setListViewSize(_disabledList);
+
+			setPositionDpi(lParam);
+
+			return TRUE;
+		}
+
+		case WM_COMMAND:
 		{
 			if (HIWORD(wParam) == EN_CHANGE)
 			{
@@ -1116,15 +1506,32 @@ INT_PTR CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARA
 						searchInPlugins(false);
 						return TRUE;
 					}
+
+					default:
+						return FALSE;
 				}
 			}
 
-			switch (wParam)
+			switch (LOWORD(wParam))
 			{
-				case IDCANCEL :
-				case IDOK :
+				case IDOK:
+					if (::GetFocus() == ::GetDlgItem(_hSelf, IDC_PLUGINADM_SEARCH_EDIT))
+						::PostMessage(_hSelf, WM_NEXTDLGCTL, 0, 0L);
+					return TRUE;
+
+				case IDCANCEL:
 					display(false);
 					return TRUE;
+
+				case IDC_NEXT_TAB:
+				case IDC_PREV_TAB:
+				{
+					const int selTabIdx = _tab.getNextOrPrevTabIdx(LOWORD(wParam) == IDC_NEXT_TAB);
+					_tab.activateAt(selTabIdx);
+					switchDialog(selTabIdx);
+
+					return TRUE;
+				}
 
 				case IDC_PLUGINADM_RESEARCH_NEXT:
 					searchInPlugins(true);
@@ -1140,7 +1547,17 @@ INT_PTR CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARA
 
 				case IDC_PLUGINADM_REMOVE:
 				{
-					removePlugins();
+					// IDC_PLUGINADM_REMOVE is shared by Installed, Incompatible and
+					// Disabled tabs - dispatch to the matching remove function
+					const int curTab = int(::SendMessage(_tab.getHSelf(), TCM_GETCURSEL, 0, 0));
+					removePlugins(curTab);
+					return true;
+				}
+
+				case IDC_PLUGINADM_DEACTIVATE:
+				case IDC_PLUGINADM_ACTIVATE:
+				{
+					enableOrDisablePlugins(LOWORD(wParam) == IDC_PLUGINADM_DEACTIVATE ? pa_deactivate : pa_activate);
 					return true;
 				}
 
@@ -1162,27 +1579,44 @@ INT_PTR CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARA
 					switchDialog(indexClicked);
 				}
 			}
-			else if (pnmh->hwndFrom == _availableList.getViewHwnd() || 
+			else if (pnmh->hwndFrom == _availableList.getViewHwnd() ||
                      pnmh->hwndFrom == _updateList.getViewHwnd() ||
-                     pnmh->hwndFrom == _installedList.getViewHwnd())
+                     pnmh->hwndFrom == _installedList.getViewHwnd() ||
+                     pnmh->hwndFrom == _incompatibleList.getViewHwnd() ||
+                     pnmh->hwndFrom == _disabledList.getViewHwnd())
 			{
-				PluginViewList* pViewList;
-				int buttonID;
+				const PluginViewList* pViewList = nullptr;
+				int leftButtonID = 0;
+				int rightButtonID = 0; // Installed/Disabled tabs drive two buttons at once (left/right by physical position)
+				bool useFullDescribe = true; // Incompatible keeps its original plain _description display
 
 				if (pnmh->hwndFrom == _availableList.getViewHwnd())
 				{
 					pViewList = &_availableList;
-					buttonID = IDC_PLUGINADM_INSTALL;
+					leftButtonID = IDC_PLUGINADM_INSTALL;
 				}
 				else if (pnmh->hwndFrom == _updateList.getViewHwnd())
 				{
 					pViewList = &_updateList;
-					buttonID = IDC_PLUGINADM_UPDATE;
+					leftButtonID = IDC_PLUGINADM_UPDATE;
 				}
-				else // pnmh->hwndFrom == _installedList.getViewHwnd()
+				else if (pnmh->hwndFrom == _installedList.getViewHwnd())
 				{
 					pViewList = &_installedList;
-					buttonID = IDC_PLUGINADM_REMOVE;
+					leftButtonID = IDC_PLUGINADM_DEACTIVATE;   // left button (x=368 in .rc)
+					rightButtonID = IDC_PLUGINADM_REMOVE;      // right button (x=432 in .rc)
+				}
+				else if (pnmh->hwndFrom == _disabledList.getViewHwnd())
+				{
+					pViewList = &_disabledList;
+					leftButtonID = IDC_PLUGINADM_ACTIVATE; // left button (x=368 in .rc)
+					rightButtonID = IDC_PLUGINADM_REMOVE;  // right button (x=432 in .rc), shared with Installed/Incompatible
+				}
+				else // pnmh->hwndFrom == _incompatibleList.getViewHwnd()
+				{
+					pViewList = &_incompatibleList;
+					leftButtonID = IDC_PLUGINADM_REMOVE; // shared with Installed/Disabled
+					useFullDescribe = false;
 				}
 
 				LPNMLISTVIEW pnmv = (LPNMLISTVIEW)lParam;
@@ -1194,16 +1628,22 @@ INT_PTR CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARA
 						if ((pnmv->uNewState & LVIS_STATEIMAGEMASK) == INDEXTOSTATEIMAGEMASK(2) || // checked
 							(pnmv->uNewState & LVIS_STATEIMAGEMASK) == INDEXTOSTATEIMAGEMASK(1))   // unchecked
 						{
-							HWND hButton = ::GetDlgItem(_hSelf, buttonID);
 							vector<size_t> checkedArray = pViewList->getCheckedIndexes();
 							bool showButton = checkedArray.size() > 0;
 
-							::EnableWindow(hButton, showButton);
+							if (leftButtonID)
+							{
+								::EnableWindow(::GetDlgItem(_hSelf, leftButtonID), showButton);
+							}
+							if (rightButtonID)
+							{
+								::EnableWindow(::GetDlgItem(_hSelf, rightButtonID), showButton);
+							}
 						}
 						else if (pnmv->uNewState & LVIS_SELECTED)
 						{
 							PluginUpdateInfo* pui = pViewList->getPluginInfoFromUiIndex(pnmv->iItem);
-							generic_string desc = pui->describe();
+							wstring desc = useFullDescribe ? pui->describe() : pui->_description;
 							::SetDlgItemText(_hSelf, IDC_PLUGINADM_EDIT, desc.c_str());
 						}
 					}
@@ -1212,12 +1652,6 @@ INT_PTR CALLBACK PluginsAdminDlg::run_dlgProc(UINT message, WPARAM wParam, LPARA
 
 			return TRUE;
 		}
-
-		case WM_DESTROY :
-		{
-			return TRUE;
-		}
 	}
 	return FALSE;
 }
-

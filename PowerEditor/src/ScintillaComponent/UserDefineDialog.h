@@ -14,225 +14,230 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+
 #pragma once
 
-#include "UserDefineResource.h"
-#include "ControlsTab.h"
-#include "ColourPicker.h"
-#include "Parameters.h"
-#include "URLCtrl.h"
-#include "tchar.h"
-#include "SciLexer.h"
+#include <windows.h>
+
+#include <cwchar>
+#include <memory>
+#include <string>
 #include <unordered_map>
 
+#include <SciLexer.h>
+
+#include "ColourPicker.h"
+#include "ControlsTab.h"
+#include "Parameters.h"
+#include "StaticDialog.h"
+#include "URLCtrl.h"
+#include "UserDefineResource.h"
+#include "Window.h"
+
 class ScintillaEditView;
-class UserLangContainer;
-struct Style;
-#define WL_LEN_MAX 1024
-#define BOLD_MASK     1
-#define ITALIC_MASK   2
-const bool DOCK = true;
-const bool UNDOCK = false;
+
+inline constexpr bool DOCK = true;
+inline constexpr bool UNDOCK = false;
 
 class GlobalMappers
 {
-    public:
+public:
 
-		std::unordered_map<generic_string, int> keywordIdMapper;
-		std::unordered_map<int, generic_string> keywordNameMapper;
+	std::unordered_map<std::string, int> keywordIdMapper;
+	std::unordered_map<int, std::string> keywordNameMapper;
 
-		std::unordered_map<generic_string, int> styleIdMapper;
-		std::unordered_map<int, generic_string> styleNameMapper;
+	std::unordered_map<std::string, int> styleIdMapper;
+	std::unordered_map<int, std::string> styleNameMapper;
 
-		std::unordered_map<generic_string, int> temp;
-		std::unordered_map<generic_string, int>::iterator iter;
+	std::unordered_map<std::string, int> temp;
+	std::unordered_map<std::string, int>::iterator iter;
 
-		std::unordered_map<int, int> nestingMapper;
-		std::unordered_map<int, int> dialogMapper;
-		std::unordered_map<int, std::string> setLexerMapper;
+	std::unordered_map<int, int> nestingMapper;
+	std::unordered_map<int, int> dialogMapper;
+	std::unordered_map<int, std::string> setLexerMapper;
 
-        // only default constructor is needed
-        GlobalMappers()
-        {
-            // pre 2.0
-            temp[TEXT("Operators")]                     = SCE_USER_KWLIST_OPERATORS1;
-            temp[TEXT("Folder+")]                       = SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN;
-            temp[TEXT("Folder-")]                       = SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE;
-            temp[TEXT("Words1")]                        = SCE_USER_KWLIST_KEYWORDS1;
-            temp[TEXT("Words2")]                        = SCE_USER_KWLIST_KEYWORDS2;
-            temp[TEXT("Words3")]                        = SCE_USER_KWLIST_KEYWORDS3;
-            temp[TEXT("Words4")]                        = SCE_USER_KWLIST_KEYWORDS4;
+	// only default constructor is needed
+	GlobalMappers()
+	{
+		// pre 2.0
+		temp["Operators"]                     = SCE_USER_KWLIST_OPERATORS1;
+		temp["Folder+"]                       = SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN;
+		temp["Folder-"]                       = SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE;
+		temp["Words1"]                        = SCE_USER_KWLIST_KEYWORDS1;
+		temp["Words2"]                        = SCE_USER_KWLIST_KEYWORDS2;
+		temp["Words3"]                        = SCE_USER_KWLIST_KEYWORDS3;
+		temp["Words4"]                        = SCE_USER_KWLIST_KEYWORDS4;
 
-            // in case of duplicate entries, newer string should overwrite old one !
-            for (iter = temp.begin(); iter != temp.end(); ++iter)
-                keywordNameMapper[iter->second] = iter->first;
-            keywordIdMapper.insert(temp.begin(), temp.end());
-            temp.clear();
+		// in case of duplicate entries, newer string should overwrite old one !
+		for (iter = temp.begin(); iter != temp.end(); ++iter)
+			keywordNameMapper[iter->second] = iter->first;
+		keywordIdMapper.insert(temp.begin(), temp.end());
+		temp.clear();
 
-            // 2.0
-            temp[TEXT("Comments")]                      = SCE_USER_KWLIST_COMMENTS;
-            temp[TEXT("Numbers, additional")]           = SCE_USER_KWLIST_NUMBER_RANGE;
-            temp[TEXT("Numbers, prefixes")]             = SCE_USER_KWLIST_NUMBER_PREFIX2;
-            temp[TEXT("Numbers, extras with prefixes")] = SCE_USER_KWLIST_NUMBER_EXTRAS2;
-            temp[TEXT("Numbers, suffixes")]             = SCE_USER_KWLIST_NUMBER_SUFFIX2;
-            temp[TEXT("Operators1")]                    = SCE_USER_KWLIST_OPERATORS1;
-            temp[TEXT("Operators2")]                    = SCE_USER_KWLIST_OPERATORS2;
-            temp[TEXT("Folders in code1, open")]        = SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN;
-            temp[TEXT("Folders in code1, middle")]      = SCE_USER_KWLIST_FOLDERS_IN_CODE1_MIDDLE;
-            temp[TEXT("Folders in code1, close")]       = SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE;
-            temp[TEXT("Folders in code2, open")]        = SCE_USER_KWLIST_FOLDERS_IN_CODE2_OPEN;
-            temp[TEXT("Folders in code2, middle")]      = SCE_USER_KWLIST_FOLDERS_IN_CODE2_MIDDLE;
-            temp[TEXT("Folders in code2, close")]       = SCE_USER_KWLIST_FOLDERS_IN_CODE2_CLOSE;
-            temp[TEXT("Folders in comment, open")]      = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_OPEN;
-            temp[TEXT("Folders in comment, middle")]    = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_MIDDLE;
-            temp[TEXT("Folders in comment, close")]     = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_CLOSE;
-            temp[TEXT("Keywords1")]                     = SCE_USER_KWLIST_KEYWORDS1;
-            temp[TEXT("Keywords2")]                     = SCE_USER_KWLIST_KEYWORDS2;
-            temp[TEXT("Keywords3")]                     = SCE_USER_KWLIST_KEYWORDS3;
-            temp[TEXT("Keywords4")]                     = SCE_USER_KWLIST_KEYWORDS4;
-            temp[TEXT("Keywords5")]                     = SCE_USER_KWLIST_KEYWORDS5;
-            temp[TEXT("Keywords6")]                     = SCE_USER_KWLIST_KEYWORDS6;
-            temp[TEXT("Keywords7")]                     = SCE_USER_KWLIST_KEYWORDS7;
-            temp[TEXT("Keywords8")]                     = SCE_USER_KWLIST_KEYWORDS8;
-            temp[TEXT("Delimiters")]                    = SCE_USER_KWLIST_DELIMITERS;
+		// 2.0
+		temp["Comments"]                      = SCE_USER_KWLIST_COMMENTS;
+		temp["Numbers, additional"]           = SCE_USER_KWLIST_NUMBER_RANGE;
+		temp["Numbers, prefixes"]             = SCE_USER_KWLIST_NUMBER_PREFIX2;
+		temp["Numbers, extras with prefixes"] = SCE_USER_KWLIST_NUMBER_EXTRAS2;
+		temp["Numbers, suffixes"]             = SCE_USER_KWLIST_NUMBER_SUFFIX2;
+		temp["Operators1"]                    = SCE_USER_KWLIST_OPERATORS1;
+		temp["Operators2"]                    = SCE_USER_KWLIST_OPERATORS2;
+		temp["Folders in code1, open"]        = SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN;
+		temp["Folders in code1, middle"]      = SCE_USER_KWLIST_FOLDERS_IN_CODE1_MIDDLE;
+		temp["Folders in code1, close"]       = SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE;
+		temp["Folders in code2, open"]        = SCE_USER_KWLIST_FOLDERS_IN_CODE2_OPEN;
+		temp["Folders in code2, middle"]      = SCE_USER_KWLIST_FOLDERS_IN_CODE2_MIDDLE;
+		temp["Folders in code2, close"]       = SCE_USER_KWLIST_FOLDERS_IN_CODE2_CLOSE;
+		temp["Folders in comment, open"]      = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_OPEN;
+		temp["Folders in comment, middle"]    = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_MIDDLE;
+		temp["Folders in comment, close"]     = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_CLOSE;
+		temp["Keywords1"]                     = SCE_USER_KWLIST_KEYWORDS1;
+		temp["Keywords2"]                     = SCE_USER_KWLIST_KEYWORDS2;
+		temp["Keywords3"]                     = SCE_USER_KWLIST_KEYWORDS3;
+		temp["Keywords4"]                     = SCE_USER_KWLIST_KEYWORDS4;
+		temp["Keywords5"]                     = SCE_USER_KWLIST_KEYWORDS5;
+		temp["Keywords6"]                     = SCE_USER_KWLIST_KEYWORDS6;
+		temp["Keywords7"]                     = SCE_USER_KWLIST_KEYWORDS7;
+		temp["Keywords8"]                     = SCE_USER_KWLIST_KEYWORDS8;
+		temp["Delimiters"]                    = SCE_USER_KWLIST_DELIMITERS;
 
-            // in case of duplicate entries, newer string should overwrite old one !
-            for (iter = temp.begin(); iter != temp.end(); ++iter)
-                keywordNameMapper[iter->second] = iter->first;
-            keywordIdMapper.insert(temp.begin(), temp.end());
-            temp.clear();
+		// in case of duplicate entries, newer string should overwrite old one !
+		for (iter = temp.begin(); iter != temp.end(); ++iter)
+			keywordNameMapper[iter->second] = iter->first;
+		keywordIdMapper.insert(temp.begin(), temp.end());
+		temp.clear();
 
-            // 2.1
-            temp[TEXT("Numbers, prefix1")]              = SCE_USER_KWLIST_NUMBER_PREFIX1;
-            temp[TEXT("Numbers, prefix2")]              = SCE_USER_KWLIST_NUMBER_PREFIX2;
-            temp[TEXT("Numbers, extras1")]              = SCE_USER_KWLIST_NUMBER_EXTRAS1;
-            temp[TEXT("Numbers, extras2")]              = SCE_USER_KWLIST_NUMBER_EXTRAS2;
-            temp[TEXT("Numbers, suffix1")]              = SCE_USER_KWLIST_NUMBER_SUFFIX1;
-            temp[TEXT("Numbers, suffix2")]              = SCE_USER_KWLIST_NUMBER_SUFFIX2;
-            temp[TEXT("Numbers, range")]                = SCE_USER_KWLIST_NUMBER_RANGE;
+		// 2.1
+		temp["Numbers, prefix1"]              = SCE_USER_KWLIST_NUMBER_PREFIX1;
+		temp["Numbers, prefix2"]              = SCE_USER_KWLIST_NUMBER_PREFIX2;
+		temp["Numbers, extras1"]              = SCE_USER_KWLIST_NUMBER_EXTRAS1;
+		temp["Numbers, extras2"]              = SCE_USER_KWLIST_NUMBER_EXTRAS2;
+		temp["Numbers, suffix1"]              = SCE_USER_KWLIST_NUMBER_SUFFIX1;
+		temp["Numbers, suffix2"]              = SCE_USER_KWLIST_NUMBER_SUFFIX2;
+		temp["Numbers, range"]                = SCE_USER_KWLIST_NUMBER_RANGE;
 
-            // in case of duplicate entries, newer string should overwrite old one !
-            for (iter = temp.begin(); iter != temp.end(); ++iter)
-                keywordNameMapper[iter->second] = iter->first;
-            keywordIdMapper.insert(temp.begin(), temp.end());
-            temp.clear();
+		// in case of duplicate entries, newer string should overwrite old one !
+		for (iter = temp.begin(); iter != temp.end(); ++iter)
+			keywordNameMapper[iter->second] = iter->first;
+		keywordIdMapper.insert(temp.begin(), temp.end());
+		temp.clear();
 
-	        // pre 2.0
-	        temp[TEXT("FOLDEROPEN")]           = SCE_USER_STYLE_FOLDER_IN_CODE1;
-	        temp[TEXT("FOLDERCLOSE")]          = SCE_USER_STYLE_FOLDER_IN_CODE1;
-	        temp[TEXT("KEYWORD1")]             = SCE_USER_STYLE_KEYWORD1;
-	        temp[TEXT("KEYWORD2")]             = SCE_USER_STYLE_KEYWORD2;
-	        temp[TEXT("KEYWORD3")]             = SCE_USER_STYLE_KEYWORD3;
-	        temp[TEXT("KEYWORD4")]             = SCE_USER_STYLE_KEYWORD4;
-	        temp[TEXT("COMMENT")]              = SCE_USER_STYLE_COMMENT;
-	        temp[TEXT("COMMENT LINE")]         = SCE_USER_STYLE_COMMENTLINE;
-	        temp[TEXT("NUMBER")]               = SCE_USER_STYLE_NUMBER;
-	        temp[TEXT("OPERATOR")]             = SCE_USER_STYLE_OPERATOR;
-	        temp[TEXT("DELIMINER1")]           = SCE_USER_STYLE_DELIMITER1;
-	        temp[TEXT("DELIMINER2")]           = SCE_USER_STYLE_DELIMITER2;
-	        temp[TEXT("DELIMINER3")]           = SCE_USER_STYLE_DELIMITER3;
+		// pre 2.0
+		temp["FOLDEROPEN"]           = SCE_USER_STYLE_FOLDER_IN_CODE1;
+		temp["FOLDERCLOSE"]          = SCE_USER_STYLE_FOLDER_IN_CODE1;
+		temp["KEYWORD1"]             = SCE_USER_STYLE_KEYWORD1;
+		temp["KEYWORD2"]             = SCE_USER_STYLE_KEYWORD2;
+		temp["KEYWORD3"]             = SCE_USER_STYLE_KEYWORD3;
+		temp["KEYWORD4"]             = SCE_USER_STYLE_KEYWORD4;
+		temp["COMMENT"]              = SCE_USER_STYLE_COMMENT;
+		temp["COMMENT LINE"]         = SCE_USER_STYLE_COMMENTLINE;
+		temp["NUMBER"]               = SCE_USER_STYLE_NUMBER;
+		temp["OPERATOR"]             = SCE_USER_STYLE_OPERATOR;
+		temp["DELIMINER1"]           = SCE_USER_STYLE_DELIMITER1;
+		temp["DELIMINER2"]           = SCE_USER_STYLE_DELIMITER2;
+		temp["DELIMINER3"]           = SCE_USER_STYLE_DELIMITER3;
+
+		// in case of duplicate entries, newer string should overwrite old one !
+		for (iter = temp.begin(); iter != temp.end(); ++iter)
+			styleNameMapper[iter->second] = iter->first;
+		styleIdMapper.insert(temp.begin(), temp.end());
+		temp.clear();
+
+		// post 2.0
+		temp["DEFAULT"]              = SCE_USER_STYLE_DEFAULT;
+		temp["COMMENTS"]             = SCE_USER_STYLE_COMMENT;
+		temp["LINE COMMENTS"]        = SCE_USER_STYLE_COMMENTLINE;
+		temp["NUMBERS"]              = SCE_USER_STYLE_NUMBER;
+		temp["KEYWORDS1"]            = SCE_USER_STYLE_KEYWORD1;
+		temp["KEYWORDS2"]            = SCE_USER_STYLE_KEYWORD2;
+		temp["KEYWORDS3"]            = SCE_USER_STYLE_KEYWORD3;
+		temp["KEYWORDS4"]            = SCE_USER_STYLE_KEYWORD4;
+		temp["KEYWORDS5"]            = SCE_USER_STYLE_KEYWORD5;
+		temp["KEYWORDS6"]            = SCE_USER_STYLE_KEYWORD6;
+		temp["KEYWORDS7"]            = SCE_USER_STYLE_KEYWORD7;
+		temp["KEYWORDS8"]            = SCE_USER_STYLE_KEYWORD8;
+		temp["OPERATORS"]            = SCE_USER_STYLE_OPERATOR;
+		temp["FOLDER IN CODE1"]      = SCE_USER_STYLE_FOLDER_IN_CODE1;
+		temp["FOLDER IN CODE2"]      = SCE_USER_STYLE_FOLDER_IN_CODE2;
+		temp["FOLDER IN COMMENT"]    = SCE_USER_STYLE_FOLDER_IN_COMMENT;
+		temp["DELIMITERS1"]          = SCE_USER_STYLE_DELIMITER1;
+		temp["DELIMITERS2"]          = SCE_USER_STYLE_DELIMITER2;
+		temp["DELIMITERS3"]          = SCE_USER_STYLE_DELIMITER3;
+		temp["DELIMITERS4"]          = SCE_USER_STYLE_DELIMITER4;
+		temp["DELIMITERS5"]          = SCE_USER_STYLE_DELIMITER5;
+		temp["DELIMITERS6"]          = SCE_USER_STYLE_DELIMITER6;
+		temp["DELIMITERS7"]          = SCE_USER_STYLE_DELIMITER7;
+		temp["DELIMITERS8"]          = SCE_USER_STYLE_DELIMITER8;
 	
-	        // in case of duplicate entries, newer string should overwrite old one !
-	        for (iter = temp.begin(); iter != temp.end(); ++iter)
-		        styleNameMapper[iter->second] = iter->first;
-	        styleIdMapper.insert(temp.begin(), temp.end());
-	        temp.clear();
-			
-	        // post 2.0
-	        temp[TEXT("DEFAULT")]              = SCE_USER_STYLE_DEFAULT;
-	        temp[TEXT("COMMENTS")]             = SCE_USER_STYLE_COMMENT;
-	        temp[TEXT("LINE COMMENTS")]        = SCE_USER_STYLE_COMMENTLINE;
-	        temp[TEXT("NUMBERS")]              = SCE_USER_STYLE_NUMBER;
-	        temp[TEXT("KEYWORDS1")]            = SCE_USER_STYLE_KEYWORD1;
-	        temp[TEXT("KEYWORDS2")]            = SCE_USER_STYLE_KEYWORD2;
-	        temp[TEXT("KEYWORDS3")]            = SCE_USER_STYLE_KEYWORD3;
-	        temp[TEXT("KEYWORDS4")]            = SCE_USER_STYLE_KEYWORD4;
-	        temp[TEXT("KEYWORDS5")]            = SCE_USER_STYLE_KEYWORD5;
-	        temp[TEXT("KEYWORDS6")]            = SCE_USER_STYLE_KEYWORD6;
-	        temp[TEXT("KEYWORDS7")]            = SCE_USER_STYLE_KEYWORD7;
-	        temp[TEXT("KEYWORDS8")]            = SCE_USER_STYLE_KEYWORD8;
-	        temp[TEXT("OPERATORS")]            = SCE_USER_STYLE_OPERATOR;
-	        temp[TEXT("FOLDER IN CODE1")]      = SCE_USER_STYLE_FOLDER_IN_CODE1;
-	        temp[TEXT("FOLDER IN CODE2")]      = SCE_USER_STYLE_FOLDER_IN_CODE2;
-	        temp[TEXT("FOLDER IN COMMENT")]    = SCE_USER_STYLE_FOLDER_IN_COMMENT;
-	        temp[TEXT("DELIMITERS1")]          = SCE_USER_STYLE_DELIMITER1;
-	        temp[TEXT("DELIMITERS2")]          = SCE_USER_STYLE_DELIMITER2;
-	        temp[TEXT("DELIMITERS3")]          = SCE_USER_STYLE_DELIMITER3;
-	        temp[TEXT("DELIMITERS4")]          = SCE_USER_STYLE_DELIMITER4;
-	        temp[TEXT("DELIMITERS5")]          = SCE_USER_STYLE_DELIMITER5;
-	        temp[TEXT("DELIMITERS6")]          = SCE_USER_STYLE_DELIMITER6;
-	        temp[TEXT("DELIMITERS7")]          = SCE_USER_STYLE_DELIMITER7;
-	        temp[TEXT("DELIMITERS8")]          = SCE_USER_STYLE_DELIMITER8;
-	
-	        // in case of duplicate entries, newer string should overwrite old one !
-	        for (iter = temp.begin(); iter != temp.end(); ++iter)
-		        styleNameMapper[iter->second] = iter->first;
-	        styleIdMapper.insert(temp.begin(), temp.end());
-	        temp.clear();
+		// in case of duplicate entries, newer string should overwrite old one !
+		for (iter = temp.begin(); iter != temp.end(); ++iter)
+			styleNameMapper[iter->second] = iter->first;
+		styleIdMapper.insert(temp.begin(), temp.end());
+		temp.clear();
 
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER1]      = SCE_USER_MASK_NESTING_DELIMITER1;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER2]      = SCE_USER_MASK_NESTING_DELIMITER2;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER3]      = SCE_USER_MASK_NESTING_DELIMITER3;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER4]      = SCE_USER_MASK_NESTING_DELIMITER4;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER5]      = SCE_USER_MASK_NESTING_DELIMITER5;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER6]      = SCE_USER_MASK_NESTING_DELIMITER6;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER7]      = SCE_USER_MASK_NESTING_DELIMITER7;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER8]      = SCE_USER_MASK_NESTING_DELIMITER8;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_COMMENT]         = SCE_USER_MASK_NESTING_COMMENT;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_COMMENT_LINE]    = SCE_USER_MASK_NESTING_COMMENT_LINE;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD1]        = SCE_USER_MASK_NESTING_KEYWORD1;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD2]        = SCE_USER_MASK_NESTING_KEYWORD2;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD3]        = SCE_USER_MASK_NESTING_KEYWORD3;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD4]        = SCE_USER_MASK_NESTING_KEYWORD4;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD5]        = SCE_USER_MASK_NESTING_KEYWORD5;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD6]        = SCE_USER_MASK_NESTING_KEYWORD6;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD7]        = SCE_USER_MASK_NESTING_KEYWORD7;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD8]        = SCE_USER_MASK_NESTING_KEYWORD8;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_OPERATORS1]      = SCE_USER_MASK_NESTING_OPERATORS1;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_OPERATORS2]      = SCE_USER_MASK_NESTING_OPERATORS2;
-            nestingMapper[IDC_STYLER_CHECK_NESTING_NUMBERS]         = SCE_USER_MASK_NESTING_NUMBERS;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER1]      = SCE_USER_MASK_NESTING_DELIMITER1;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER2]      = SCE_USER_MASK_NESTING_DELIMITER2;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER3]      = SCE_USER_MASK_NESTING_DELIMITER3;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER4]      = SCE_USER_MASK_NESTING_DELIMITER4;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER5]      = SCE_USER_MASK_NESTING_DELIMITER5;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER6]      = SCE_USER_MASK_NESTING_DELIMITER6;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER7]      = SCE_USER_MASK_NESTING_DELIMITER7;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_DELIMITER8]      = SCE_USER_MASK_NESTING_DELIMITER8;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_COMMENT]         = SCE_USER_MASK_NESTING_COMMENT;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_COMMENT_LINE]    = SCE_USER_MASK_NESTING_COMMENT_LINE;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD1]        = SCE_USER_MASK_NESTING_KEYWORD1;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD2]        = SCE_USER_MASK_NESTING_KEYWORD2;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD3]        = SCE_USER_MASK_NESTING_KEYWORD3;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD4]        = SCE_USER_MASK_NESTING_KEYWORD4;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD5]        = SCE_USER_MASK_NESTING_KEYWORD5;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD6]        = SCE_USER_MASK_NESTING_KEYWORD6;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD7]        = SCE_USER_MASK_NESTING_KEYWORD7;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_KEYWORD8]        = SCE_USER_MASK_NESTING_KEYWORD8;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_OPERATORS1]      = SCE_USER_MASK_NESTING_OPERATORS1;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_OPERATORS2]      = SCE_USER_MASK_NESTING_OPERATORS2;
+		nestingMapper[IDC_STYLER_CHECK_NESTING_NUMBERS]         = SCE_USER_MASK_NESTING_NUMBERS;
 
-            dialogMapper[IDC_NUMBER_PREFIX1_EDIT]           = SCE_USER_KWLIST_NUMBER_PREFIX1;
-            dialogMapper[IDC_NUMBER_PREFIX2_EDIT]           = SCE_USER_KWLIST_NUMBER_PREFIX2;
-            dialogMapper[IDC_NUMBER_EXTRAS1_EDIT]           = SCE_USER_KWLIST_NUMBER_EXTRAS1;
-            dialogMapper[IDC_NUMBER_EXTRAS2_EDIT]           = SCE_USER_KWLIST_NUMBER_EXTRAS2;
-            dialogMapper[IDC_NUMBER_SUFFIX1_EDIT]           = SCE_USER_KWLIST_NUMBER_SUFFIX1;
-            dialogMapper[IDC_NUMBER_SUFFIX2_EDIT]           = SCE_USER_KWLIST_NUMBER_SUFFIX2;
-            dialogMapper[IDC_NUMBER_RANGE_EDIT]             = SCE_USER_KWLIST_NUMBER_RANGE;
+		dialogMapper[IDC_NUMBER_PREFIX1_EDIT]           = SCE_USER_KWLIST_NUMBER_PREFIX1;
+		dialogMapper[IDC_NUMBER_PREFIX2_EDIT]           = SCE_USER_KWLIST_NUMBER_PREFIX2;
+		dialogMapper[IDC_NUMBER_EXTRAS1_EDIT]           = SCE_USER_KWLIST_NUMBER_EXTRAS1;
+		dialogMapper[IDC_NUMBER_EXTRAS2_EDIT]           = SCE_USER_KWLIST_NUMBER_EXTRAS2;
+		dialogMapper[IDC_NUMBER_SUFFIX1_EDIT]           = SCE_USER_KWLIST_NUMBER_SUFFIX1;
+		dialogMapper[IDC_NUMBER_SUFFIX2_EDIT]           = SCE_USER_KWLIST_NUMBER_SUFFIX2;
+		dialogMapper[IDC_NUMBER_RANGE_EDIT]             = SCE_USER_KWLIST_NUMBER_RANGE;
 
-            dialogMapper[IDC_FOLDER_IN_CODE1_OPEN_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN;    
-            dialogMapper[IDC_FOLDER_IN_CODE1_MIDDLE_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_CODE1_MIDDLE;  
-            dialogMapper[IDC_FOLDER_IN_CODE1_CLOSE_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE;   
-            dialogMapper[IDC_FOLDER_IN_CODE2_OPEN_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_CODE2_OPEN;    
-            dialogMapper[IDC_FOLDER_IN_CODE2_MIDDLE_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_CODE2_MIDDLE;  
-            dialogMapper[IDC_FOLDER_IN_CODE2_CLOSE_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_CODE2_CLOSE;   
-            dialogMapper[IDC_FOLDER_IN_COMMENT_OPEN_EDIT]  	= SCE_USER_KWLIST_FOLDERS_IN_COMMENT_OPEN;  
-            dialogMapper[IDC_FOLDER_IN_COMMENT_MIDDLE_EDIT] = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_MIDDLE;
-            dialogMapper[IDC_FOLDER_IN_COMMENT_CLOSE_EDIT]  = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_CLOSE;
+		dialogMapper[IDC_FOLDER_IN_CODE1_OPEN_EDIT]     = SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN;    
+		dialogMapper[IDC_FOLDER_IN_CODE1_MIDDLE_EDIT]   = SCE_USER_KWLIST_FOLDERS_IN_CODE1_MIDDLE;  
+		dialogMapper[IDC_FOLDER_IN_CODE1_CLOSE_EDIT]    = SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE;   
+		dialogMapper[IDC_FOLDER_IN_CODE2_OPEN_EDIT]     = SCE_USER_KWLIST_FOLDERS_IN_CODE2_OPEN;    
+		dialogMapper[IDC_FOLDER_IN_CODE2_MIDDLE_EDIT]   = SCE_USER_KWLIST_FOLDERS_IN_CODE2_MIDDLE;  
+		dialogMapper[IDC_FOLDER_IN_CODE2_CLOSE_EDIT]    = SCE_USER_KWLIST_FOLDERS_IN_CODE2_CLOSE;   
+		dialogMapper[IDC_FOLDER_IN_COMMENT_OPEN_EDIT]   = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_OPEN;  
+		dialogMapper[IDC_FOLDER_IN_COMMENT_MIDDLE_EDIT] = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_MIDDLE;
+		dialogMapper[IDC_FOLDER_IN_COMMENT_CLOSE_EDIT]  = SCE_USER_KWLIST_FOLDERS_IN_COMMENT_CLOSE;
 
-            dialogMapper[IDC_KEYWORD1_EDIT]                 = SCE_USER_KWLIST_KEYWORDS1;
-            dialogMapper[IDC_KEYWORD2_EDIT]                 = SCE_USER_KWLIST_KEYWORDS2;
-            dialogMapper[IDC_KEYWORD3_EDIT]                 = SCE_USER_KWLIST_KEYWORDS3;
-            dialogMapper[IDC_KEYWORD4_EDIT]                 = SCE_USER_KWLIST_KEYWORDS4;
-            dialogMapper[IDC_KEYWORD5_EDIT]                 = SCE_USER_KWLIST_KEYWORDS5;
-            dialogMapper[IDC_KEYWORD6_EDIT]                 = SCE_USER_KWLIST_KEYWORDS6;
-            dialogMapper[IDC_KEYWORD7_EDIT]                 = SCE_USER_KWLIST_KEYWORDS7;
-            dialogMapper[IDC_KEYWORD8_EDIT]                 = SCE_USER_KWLIST_KEYWORDS8;
+		dialogMapper[IDC_KEYWORD1_EDIT]                 = SCE_USER_KWLIST_KEYWORDS1;
+		dialogMapper[IDC_KEYWORD2_EDIT]                 = SCE_USER_KWLIST_KEYWORDS2;
+		dialogMapper[IDC_KEYWORD3_EDIT]                 = SCE_USER_KWLIST_KEYWORDS3;
+		dialogMapper[IDC_KEYWORD4_EDIT]                 = SCE_USER_KWLIST_KEYWORDS4;
+		dialogMapper[IDC_KEYWORD5_EDIT]                 = SCE_USER_KWLIST_KEYWORDS5;
+		dialogMapper[IDC_KEYWORD6_EDIT]                 = SCE_USER_KWLIST_KEYWORDS6;
+		dialogMapper[IDC_KEYWORD7_EDIT]                 = SCE_USER_KWLIST_KEYWORDS7;
+		dialogMapper[IDC_KEYWORD8_EDIT]                 = SCE_USER_KWLIST_KEYWORDS8;
 
-            setLexerMapper[SCE_USER_KWLIST_COMMENTS] 				= "userDefine.comments";
-            setLexerMapper[SCE_USER_KWLIST_DELIMITERS] 				= "userDefine.delimiters";
-            setLexerMapper[SCE_USER_KWLIST_OPERATORS1] 				= "userDefine.operators1";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_PREFIX1] 			= "userDefine.numberPrefix1";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_PREFIX2] 			= "userDefine.numberPrefix2";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_EXTRAS1] 			= "userDefine.numberExtras1";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_EXTRAS2] 			= "userDefine.numberExtras2";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_SUFFIX1] 			= "userDefine.numberSuffix1";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_SUFFIX2] 			= "userDefine.numberSuffix2";
-            setLexerMapper[SCE_USER_KWLIST_NUMBER_RANGE] 			= "userDefine.numberRange";
-            setLexerMapper[SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN] 	= "userDefine.foldersInCode1Open";
-            setLexerMapper[SCE_USER_KWLIST_FOLDERS_IN_CODE1_MIDDLE] = "userDefine.foldersInCode1Middle";
-            setLexerMapper[SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE] 	= "userDefine.foldersInCode1Close";
-        };
+		setLexerMapper[SCE_USER_KWLIST_COMMENTS]                = "userDefine.comments";
+		setLexerMapper[SCE_USER_KWLIST_DELIMITERS]              = "userDefine.delimiters";
+		setLexerMapper[SCE_USER_KWLIST_OPERATORS1]              = "userDefine.operators1";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_PREFIX1]          = "userDefine.numberPrefix1";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_PREFIX2]          = "userDefine.numberPrefix2";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_EXTRAS1]          = "userDefine.numberExtras1";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_EXTRAS2]          = "userDefine.numberExtras2";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_SUFFIX1]          = "userDefine.numberSuffix1";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_SUFFIX2]          = "userDefine.numberSuffix2";
+		setLexerMapper[SCE_USER_KWLIST_NUMBER_RANGE]            = "userDefine.numberRange";
+		setLexerMapper[SCE_USER_KWLIST_FOLDERS_IN_CODE1_OPEN]   = "userDefine.foldersInCode1Open";
+		setLexerMapper[SCE_USER_KWLIST_FOLDERS_IN_CODE1_MIDDLE] = "userDefine.foldersInCode1Middle";
+		setLexerMapper[SCE_USER_KWLIST_FOLDERS_IN_CODE1_CLOSE]  = "userDefine.foldersInCode1Close";
+	}
 };
 
 GlobalMappers & globalMappper();
@@ -243,12 +248,13 @@ friend class StylerDlg;
 public:
     SharedParametersDialog() = default;
     virtual void updateDlg() = 0;
-protected :
+protected:
     //Shared data
+	static std::wstring _kwlBuffer;
     static UserLangContainer *_pUserLang;
     static ScintillaEditView *_pScintilla;
-    INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam);
-    bool setPropertyByCheck(HWND hwnd, WPARAM id, bool & bool2set);
+    intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) override;
+	static bool setPropertyByCheck(HWND hwnd, WPARAM id, bool& bool2set);
     virtual void setKeywords2List(int ctrlID) = 0;
 };
 
@@ -256,12 +262,12 @@ class FolderStyleDialog : public SharedParametersDialog
 {
 public:
     FolderStyleDialog() = default;
-    void updateDlg();
+    void updateDlg() override;
 protected :
-    INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam);
-    void setKeywords2List(int ctrlID);
+    intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) override;
+    void setKeywords2List(int ctrlID) override;
 private :
-    void retrieve(TCHAR *dest, const TCHAR *toRetrieve, TCHAR *prefix) const;
+	static void retrieve(wchar_t* dest, size_t destMaxLen, const wchar_t* toRetrieve, const wchar_t* prefix);
     URLCtrl _pageLink;
 };
 
@@ -269,34 +275,34 @@ class KeyWordsStyleDialog : public SharedParametersDialog
 {
 public:
     KeyWordsStyleDialog() = default;
-    void updateDlg();
+    void updateDlg() override;
 protected :
-    INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam);
-    void setKeywords2List(int id);
+    intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) override;
+    void setKeywords2List(int id) override;
 };
 
 class CommentStyleDialog : public SharedParametersDialog
 {
 public :
     CommentStyleDialog() = default;
-    void updateDlg();
+    void updateDlg() override;
 protected :
-    INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam);
-    void setKeywords2List(int id);
+    intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) override;
+    void setKeywords2List(int id) override;
 private :
-    void retrieve(TCHAR *dest, const TCHAR *toRetrieve, TCHAR *prefix) const;
+	static void retrieve(wchar_t* dest, size_t destMaxLen, const wchar_t* toRetrieve, const wchar_t* prefix);
 };
 
 class SymbolsStyleDialog : public SharedParametersDialog
 {
 public :
     SymbolsStyleDialog() = default;
-    void updateDlg();
+    void updateDlg() override;
 protected :
-    INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam);
-    void setKeywords2List(int id);
+    intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) override;
+    void setKeywords2List(int id) override;
 private :
-    void retrieve(TCHAR *dest, const TCHAR *toRetrieve, TCHAR *prefix) const;
+	static void retrieve(wchar_t* dest, size_t destMaxLen, const wchar_t* toRetrieve, const wchar_t* prefix);
 };
 
 class UserDefineDialog : public SharedParametersDialog
@@ -304,156 +310,162 @@ class UserDefineDialog : public SharedParametersDialog
 friend class ScintillaEditView;
 public :
     UserDefineDialog();
-    ~UserDefineDialog();
+    ~UserDefineDialog() override;
     void init(HINSTANCE hInst, HWND hPere, ScintillaEditView *pSev) {
         if (!_pScintilla)
         {
             Window::init(hInst, hPere);
             _pScintilla = pSev;
         }
-    };
-    void setScintilla(ScintillaEditView *pScinView) {
-        _pScintilla = pScinView;
-    };
-     virtual void create(int dialogID, bool isRTL = false, bool msgDestParent = true) {
-        StaticDialog::create(dialogID, isRTL, msgDestParent);
     }
-    void destroy() {
+	static void setScintilla(ScintillaEditView* pScinView) {
+        _pScintilla = pScinView;
+    }
+
+    void destroy() override {
         // A Ajouter les fils...
-    };
-    int getWidth() const {
+    }
+    int getWidth() const override {
         return _dlgPos.right;
-    };
-    int getHeight() const {
+    }
+    int getHeight() const override {
         return _dlgPos.bottom;
-    };
+    }
     void doDialog(bool willBeShown = true, bool isRTL = false) {
         if (!isCreated())
             create(IDD_GLOBAL_USERDEFINE_DLG, isRTL);
         display(willBeShown);
-    };
-    virtual void reSizeTo(RECT & rc) // should NEVER be const !!!
+    }
+    void reSizeTo(RECT & rc) override// should NEVER be const !!!
     {
         Window::reSizeTo(rc);
         display(false);
         display();
-    };
+    }
     void reloadLangCombo();
     void changeStyle();
-    bool isDocked() const {return _status == DOCK;};
-    void setDockStatus(bool isDocked) {_status = isDocked;};
+    bool isDocked() const { return _status == DOCK; }
+    void setDockStatus(bool isDocked) { _status = isDocked; }
     HWND getFolderHandle() const {
         return _folderStyleDlg.getHSelf();
-    };
+    }
     HWND getKeywordsHandle() const {
         return _keyWordsStyleDlg.getHSelf();
-    };
+    }
     HWND getCommentHandle() const {
         return _commentStyleDlg.getHSelf();
-    };
+    }
     HWND getSymbolHandle() const {
         return _symbolsStyleDlg.getHSelf();
-    };
-    void setTabName(int index, const TCHAR *name2set) {
+    }
+    void setTabName(int index, const wchar_t *name2set) {
         _ctrlTab.renameTab(index, name2set);
-    };
+    }
 protected :
-    virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+    intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 private :
     ControlsTab _ctrlTab;
     WindowVector _wVector;
-    UserLangContainer *_pCurrentUserLang;
+	std::unique_ptr<UserLangContainer> _pCurrentUserLang = nullptr;
     FolderStyleDialog       _folderStyleDlg;
     KeyWordsStyleDialog     _keyWordsStyleDlg;
     CommentStyleDialog      _commentStyleDlg;
     SymbolsStyleDialog      _symbolsStyleDlg;
     bool _status = UNDOCK;
-    RECT _dlgPos;
+    RECT _dlgPos{};
     int _currentHight = 0;
     int _yScrollPos = 0;
     int _prevHightVal = 0;
+
+	using Window::init;
+
     void getActualPosSize() {
         ::GetWindowRect(_hSelf, &_dlgPos);
         _dlgPos.right -= _dlgPos.left;
         _dlgPos.bottom -= _dlgPos.top;
-    };
-    void restorePosSize(){reSizeTo(_dlgPos);};
+    }
+    void restorePosSize(){ reSizeTo(_dlgPos); }
     void enableLangAndControlsBy(size_t index);
 protected :
-    void setKeywords2List(int){};
-    void updateDlg();
+    void setKeywords2List(int) override {}
+    void updateDlg() override;
 };
 
 class StringDlg : public StaticDialog
 {
 public :
     StringDlg() = default;
-	void init(HINSTANCE hInst, HWND parent, const TCHAR *title, const TCHAR *staticName, const TCHAR *text2Set, int txtLen = 0, const TCHAR* restrictedChars = nullptr, bool bGotoCenter = false) {
+	void init(HINSTANCE hInst, HWND parent, const wchar_t *title, const wchar_t *staticName, const wchar_t *text2Set, int txtLen = 0, const wchar_t* restrictedChars = nullptr, bool bGotoCenter = false) {
 		Window::init(hInst, parent);
 		_title = title;
 		_static = staticName;
 		_textValue = text2Set;
 		_txtLen = txtLen;
 		_shouldGotoCenter = bGotoCenter;
-		if (restrictedChars && _tcslen(restrictedChars))
+		if (restrictedChars && wcslen(restrictedChars))
 		{
 			_restrictedChars = restrictedChars;
 		}
-	};
+	}
 
-    INT_PTR doDialog() {
-        return ::DialogBoxParam(_hInst, MAKEINTRESOURCE(IDD_STRING_DLG), _hParent,  dlgProc, reinterpret_cast<LPARAM>(this));
-    };
+    intptr_t doDialog() {
+        return StaticDialog::myCreateDialogBoxIndirectParam(IDD_STRING_DLG, false);
+    }
 
-    virtual void destroy() {};
+    void destroy() override {}
 	
 protected :
-    INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM);
+    intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM) override;
 
 	// Custom proc to subclass edit control
-	LRESULT static CALLBACK customEditProc(HWND hEdit, UINT msg, WPARAM wParam, LPARAM lParam);
+	static LRESULT CALLBACK CustomEditProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 
-	bool isAllowed(const generic_string& txt);
+	bool isAllowed(const std::wstring& txt);
 	void HandlePaste(HWND hEdit);
 
 private :
-    generic_string _title;
-    generic_string _textValue;
-    generic_string _static;
-	generic_string _restrictedChars;
+    std::wstring _title;
+    std::wstring _textValue;
+    std::wstring _static;
+	std::wstring _restrictedChars;
     int _txtLen = 0;
 	bool _shouldGotoCenter = false;
-	WNDPROC _oldEditProc = nullptr;
+
+	using Window::init;
 };
 
-class StylerDlg
+class StylerDlg : public StaticDialog
 {
 public:
-    StylerDlg( HINSTANCE hInst, HWND parent, int stylerIndex = 0, int enabledNesters = -1):
-        _hInst(hInst), _parent(parent), _stylerIndex(stylerIndex), _enabledNesters(enabledNesters) {
-        _pFgColour = new ColourPicker;
-        _pBgColour = new ColourPicker;
-        _initialStyle = SharedParametersDialog::_pUserLang->_styleArray.getStyler(stylerIndex);
-    };
+	StylerDlg(HINSTANCE hInst, HWND parent, int stylerIndex = 0, int enabledNesters = -1)
+		: _stylerIndex(stylerIndex), _enabledNesters(enabledNesters)
+		, _pFgColour(std::make_unique<ColourPicker>()), _pBgColour(std::make_unique<ColourPicker>())
+		, _initialStyle(SharedParametersDialog::_pUserLang->_styles.getStyler(stylerIndex)) {
+		Window::init(hInst, parent);
+	}
 
-    ~StylerDlg() {
+    ~StylerDlg() override {
         _pFgColour->destroy();
         _pBgColour->destroy();
-        delete _pFgColour;
-        delete _pBgColour;
-	};
+    }
 
-    long doDialog() {
-		return long(::DialogBoxParam(_hInst, MAKEINTRESOURCE(IDD_STYLER_POPUP_DLG), _parent, dlgProc, reinterpret_cast<LPARAM>(this)));
-    };
+    void destroy() override {}
 
-    static INT_PTR CALLBACK dlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
-public:
-    HINSTANCE _hInst;
-    HWND _parent;
-    int _stylerIndex;
-    int _enabledNesters;
-    ColourPicker * _pFgColour;
-    ColourPicker * _pBgColour;
+    int doDialog() {
+        return static_cast<int>(StaticDialog::myCreateDialogBoxIndirectParam(IDD_STYLER_POPUP_DLG, false));
+    }
+
+protected:
+    intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
+
+private:
+    int _stylerIndex = 0;
+    int _enabledNesters = 0;
+	std::unique_ptr<ColourPicker> _pFgColour = nullptr;
+	std::unique_ptr<ColourPicker> _pBgColour = nullptr;
     Style _initialStyle;
+
+	using Window::init;
+
+	static void move2CtrlRight(HWND hwndDlg, int ctrlID, HWND handle2Move, int handle2MoveWidth, int handle2MoveHeight);
 };

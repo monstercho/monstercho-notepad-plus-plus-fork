@@ -26,21 +26,21 @@ SmartHighlighter::SmartHighlighter(FindReplaceDlg * pFRDlg)
 	//Nothing to do
 }
 
-void SmartHighlighter::highlightViewWithWord(ScintillaEditView * pHighlightView, const generic_string & word2Hilite)
+void SmartHighlighter::highlightViewWithWord(ScintillaEditView * pHighlightView, const std::wstring & word2Hilite)
 {
 	// save target locations for other search functions
 	auto originalStartPos = pHighlightView->execute(SCI_GETTARGETSTART);
 	auto originalEndPos = pHighlightView->execute(SCI_GETTARGETEND);
 
 	// Get the range of text visible and highlight everything in it
-	auto firstLine = static_cast<int>(pHighlightView->execute(SCI_GETFIRSTVISIBLELINE));
-	auto nbLineOnScreen = pHighlightView->execute(SCI_LINESONSCREEN);
-	auto nbLines = min(nbLineOnScreen, MAXLINEHIGHLIGHT) + 1;
-	auto lastLine = firstLine + nbLines;
-	int startPos = 0;
-	int endPos = 0;
+	intptr_t firstLine = pHighlightView->execute(SCI_GETFIRSTVISIBLELINE);
+	intptr_t nbLineOnScreen = pHighlightView->execute(SCI_LINESONSCREEN);
+	intptr_t nbLines = std::min<intptr_t>(nbLineOnScreen, MAXLINEHIGHLIGHT) + 1;
+	intptr_t lastLine = firstLine + nbLines;
+	size_t startPos = 0;
+	intptr_t endPos = 0;
 	auto currentLine = firstLine;
-	int prevDocLineChecked = -1;	//invalid start
+	intptr_t prevDocLineChecked = -1;	//invalid start
 
 	// Determine mode for SmartHighlighting
 	bool isWordOnly = true;
@@ -52,7 +52,7 @@ void SmartHighlighter::highlightViewWithWord(ScintillaEditView * pHighlightView,
 	{
 		// fetch find dialog's setting
 		NppParameters& nppParams = NppParameters::getInstance();
-		FindHistory &findHistory = nppParams.getFindHistory();
+		const FindHistory &findHistory = nppParams.getFindHistory();
 		isWordOnly = findHistory._isMatchWord;
 		isCaseSensentive = findHistory._isMatchCase;
 	}
@@ -71,24 +71,24 @@ void SmartHighlighter::highlightViewWithWord(ScintillaEditView * pHighlightView,
 
 	for (; currentLine < lastLine; ++currentLine)
 	{
-		int docLine = static_cast<int>(pHighlightView->execute(SCI_DOCLINEFROMVISIBLE, currentLine));
+		intptr_t docLine = pHighlightView->execute(SCI_DOCLINEFROMVISIBLE, currentLine);
 		if (docLine == prevDocLineChecked)
 			continue;	//still on same line (wordwrap)
-		prevDocLineChecked = docLine;
-		startPos = static_cast<int>(pHighlightView->execute(SCI_POSITIONFROMLINE, docLine));
-		endPos = static_cast<int>(pHighlightView->execute(SCI_POSITIONFROMLINE, docLine + 1));
+		prevDocLineChecked = static_cast<intptr_t>(docLine);
+		startPos = pHighlightView->execute(SCI_POSITIONFROMLINE, docLine);
+		endPos = pHighlightView->execute(SCI_POSITIONFROMLINE, docLine + 1);
 		
 		frInfo._startRange = startPos;
 		frInfo._endRange = endPos;
 		if (endPos == -1)
 		{	//past EOF
 			frInfo._endRange = pHighlightView->getCurrentDocLen() - 1;
-			_pFRDlg->processRange(ProcessMarkAll_2, frInfo, NULL, &fo, -1, pHighlightView);
+			_pFRDlg->processRange(ProcessHighLightAll, frInfo, NULL, &fo, -1, pHighlightView);
 			break;
 		}
 		else
 		{
-			_pFRDlg->processRange(ProcessMarkAll_2, frInfo, NULL, &fo, -1, pHighlightView);
+			_pFRDlg->processRange(ProcessHighLightAll, frInfo, NULL, &fo, -1, pHighlightView);
 		}
 	}
 
@@ -116,7 +116,7 @@ void SmartHighlighter::highlightView(ScintillaEditView * pHighlightView, Scintil
 
 	auto curPos = pHighlightView->execute(SCI_GETCURRENTPOS);
 	auto range = pHighlightView->getSelection();
-	int textlen = range.cpMax - range.cpMin;
+	intptr_t textlen = range.cpMax - range.cpMin;
 
 	// Determine mode for SmartHighlighting
 	bool isWordOnly = true;
@@ -125,7 +125,7 @@ void SmartHighlighter::highlightView(ScintillaEditView * pHighlightView, Scintil
 	{
 		// fetch find dialog's setting
 		NppParameters& nppParams = NppParameters::getInstance();
-		FindHistory &findHistory = nppParams.getFindHistory();
+		const FindHistory &findHistory = nppParams.getFindHistory();
 		isWordOnly = findHistory._isMatchWord;
 	}
 	else
@@ -151,13 +151,9 @@ void SmartHighlighter::highlightView(ScintillaEditView * pHighlightView, Scintil
 			return;
 	}
 	
-	char * text2Find = new char[textlen + 1];
-	pHighlightView->getSelectedText(text2Find, textlen + 1, false); //do not expand selection (false)
-
-	WcharMbcsConvertor& wmc = WcharMbcsConvertor::getInstance();
-	UINT cp = static_cast<UINT>(pHighlightView->execute(SCI_GETCODEPAGE));
-	const TCHAR * text2FindW = wmc.char2wchar(text2Find, cp);
-
+	auto text2FindW = pHighlightView->getSelectedTextToWChar(false); //do not expand selection (false)
+	if (text2FindW.empty()) return;
+	
 	highlightViewWithWord(pHighlightView, text2FindW);
 
 	if (nppGUI._smartHiliteOnAnotherView && unfocusView && unfocusView->isVisible())
@@ -171,6 +167,7 @@ void SmartHighlighter::highlightView(ScintillaEditView * pHighlightView, Scintil
 		// Hightlight the unfocused view even if it's a clone, as it might be in a different area of the document
 		highlightViewWithWord(unfocusView, text2FindW);
 	}
-
-	delete[] text2Find;
 }
+
+
+

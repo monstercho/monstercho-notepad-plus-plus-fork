@@ -35,6 +35,7 @@
     #define    IDC_AUTOCOMPLET_STATIC                       (IDD_GLOBAL_USERDEFINE_DLG + 14)
     #define    IDC_IMPORT_BUTTON                            (IDD_GLOBAL_USERDEFINE_DLG + 15)
     #define    IDC_EXPORT_BUTTON                            (IDD_GLOBAL_USERDEFINE_DLG + 16)
+    #define    IDC_UNDOCK_BUTTON                            (IDD_GLOBAL_USERDEFINE_DLG + 17)
 
 #define    IDD_FOLDER_STYLE_DLG   21000 // IDD_GLOBAL_USERDEFINE_DLG + 1000
      #define    IDC_DEFAULT                                 (IDD_FOLDER_STYLE_DLG + 100)
@@ -293,6 +294,8 @@
     #define IDC_STYLER_STATIC_FONT_OPTIONS                  (IDD_STYLER_POPUP_DLG + 30)
     #define IDC_STYLER_NAME_STATIC                          (IDD_STYLER_POPUP_DLG + 31)
     #define IDC_STYLER_SIZE_STATIC                          (IDD_STYLER_POPUP_DLG + 32)
+    #define IDC_STYLER_CHECK_FG_TRANSPARENT                 (IDD_STYLER_POPUP_DLG + 33)
+    #define IDC_STYLER_CHECK_BG_TRANSPARENT                 (IDD_STYLER_POPUP_DLG + 34)
 
 #define    IDD_STRING_DLG   26000   //IDD_GLOBAL_USERDEFINE_DLG + 6000
     #define    IDC_STRING_STATIC                            (IDD_STRING_DLG + 1)

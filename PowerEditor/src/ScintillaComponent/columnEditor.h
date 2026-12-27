@@ -14,15 +14,21 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+
 #pragma once
 
-#include "columnEditor_rc.h"
+#include <windows.h>
+
+#include <string>
+
+#include "NppConstants.h"
+#include "Parameters.h"
 #include "StaticDialog.h"
+#include "Window.h"
+#include "columnEditor_rc.h"
 
 class ScintillaEditView;
 
-const bool activeText = true;
-const bool activeNumeric = false;
 
 class ColumnEditorDlg : public StaticDialog
 {
@@ -30,26 +36,30 @@ public :
 	ColumnEditorDlg() = default;
 	void init(HINSTANCE hInst, HWND hPere, ScintillaEditView **ppEditView);
 
-	virtual void create(int dialogID, bool isRTL = false, bool msgDestParent = true) {
-		StaticDialog::create(dialogID, isRTL, msgDestParent);
-	};
-
 	void doDialog(bool isRTL = false) {
 		if (!isCreated())
 			create(IDD_COLUMNEDIT, isRTL);
-		bool isTextMode = (BST_CHECKED == ::SendDlgItemMessage(_hSelf, IDC_COL_TEXT_RADIO, BM_GETCHECK, 0, 0));
+		const bool isTextMode = isCheckedOrNot(IDC_COL_TEXT_RADIO);
 		display();
 		::SetFocus(::GetDlgItem(_hSelf, isTextMode?IDC_COL_TEXT_EDIT:IDC_COL_INITNUM_EDIT));
-	};
+	}
 
-    virtual void display(bool toShow = true) const;
+	void display(bool toShow = true) const override;
 	void switchTo(bool toText);
-	UCHAR getFormat();
+	NumBase getFormat();
+	ColumnEditorParam::leadingChoice getLeading();
+	NumBase getHexCase();
 
 protected :
-	virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+	intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private :
-    ScintillaEditView **_ppEditView = nullptr;
-};
+	ScintillaEditView **_ppEditView = nullptr;
+	HWND _hCurrentBalloonTip = nullptr;
 
+	using Window::init;
+
+	void setNumericFields(const ColumnEditorParam& colEditParam);
+	int getNumericFieldValueFromText(NumBase formatChoice, const std::wstring& str);
+	int sendValidationErrorMessage(int whichFlashRed, NumBase formatChoice, wchar_t str[]);
+};

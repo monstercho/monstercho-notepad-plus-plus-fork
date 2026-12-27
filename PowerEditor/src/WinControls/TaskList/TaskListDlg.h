@@ -17,51 +17,51 @@
 
 #pragma once
 
-#include "Common.h"
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+#include "Window.h"
 #include "StaticDialog.h"
-#include "TaskListDlg_rc.h"
 #include "TaskList.h"
-#include "Notepad_plus_msgs.h"
 
 #define	TASKLIST_USER    (WM_USER + 8000)
 #define WM_GETTASKLISTINFO (TASKLIST_USER + 01)
 
-struct TaskLstFnStatus {
+struct OpenedDocInfo {
 	int _iView = -1;
 	int _docIndex = 0;
-	generic_string _fn;
+	std::wstring _fullPathName;
 	int _status = 0;
 	void *_bufID = nullptr;
-	TaskLstFnStatus(const generic_string& str, int status) : _fn(str), _status(status){};
-	TaskLstFnStatus(int iView, int docIndex, generic_string str, int status, void *bufID) : 
-	_iView(iView), _docIndex(docIndex), _fn(str), _status(status), _bufID(bufID) {};
+	int _docColor = -1;
+	OpenedDocInfo(const std::wstring& str, int status) : _fullPathName(str), _status(status) {}
+	OpenedDocInfo(int iView, int docIndex, std::wstring str, int status, void* bufID, int docColor)
+		: _iView(iView), _docIndex(docIndex), _fullPathName(str), _status(status), _bufID(bufID), _docColor(docColor)
+	{}
 };
 
 struct TaskListInfo {
-	std::vector<TaskLstFnStatus> _tlfsLst;
+	std::vector<OpenedDocInfo> _openedDocInfoList;
 	int _currentIndex = -1;
 };
-
-static HWND hWndServer = NULL;
-static HHOOK hook = NULL;
-static winVer windowsVersion = WV_UNKNOWN;
-
-static LRESULT CALLBACK hookProc(UINT nCode, WPARAM wParam, LPARAM lParam);
 
 class TaskListDlg : public StaticDialog
 {
 public :
-		TaskListDlg() : StaticDialog() { _instanceCount++; };
-		void init(HINSTANCE hInst, HWND parent, HIMAGELIST hImgLst, bool dir) {
-            Window::init(hInst, parent);
-			_hImalist = hImgLst;
-			_initDir = dir;
-        };
-        int doDialog(bool isRTL = false);
-		virtual void destroy() {};
+	TaskListDlg() : StaticDialog() { _instanceCount++; }
+	using Window::init;
+	void init(HINSTANCE hInst, HWND parent, HIMAGELIST hImgLst, bool dir) {
+		Window::init(hInst, parent);
+		_hImalist = hImgLst;
+		_initDir = dir;
+	}
+	int doDialog(bool isRTL = false);
+	void destroy() override {}
 
 protected :
-	INT_PTR CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam);
+	intptr_t CALLBACK run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam) override;
 
 private :
 	TaskList _taskList;
@@ -74,4 +74,3 @@ private :
 public:
 	static int _instanceCount;
 };
-

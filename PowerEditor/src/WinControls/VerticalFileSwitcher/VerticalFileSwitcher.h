@@ -17,94 +17,128 @@
 
 #pragma once
 
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+#include "Buffer.h"
 #include "DockingDlgInterface.h"
+#include "TaskListDlg.h"
 #include "VerticalFileSwitcher_rc.h"
 #include "VerticalFileSwitcherListView.h"
 
-#define FS_PROJECTPANELTITLE		TEXT("Doc Switcher")
+#define FS_PROJECTPANELTITLE		L"Document List"
+
+enum class SortDirection
+{
+	NONE = -1,
+	UP,
+	DOWN
+};
 
 struct sortCompareData {
-  HWND hListView;
-  int columnIndex;
-  int sortDirection;
+  HWND hListView = nullptr;
+  int columnIndex = 0;
+  SortDirection sortDirection = SortDirection::UP;
 };
 
 class VerticalFileSwitcher : public DockingDlgInterface {
 public:
-	VerticalFileSwitcher(): DockingDlgInterface(IDD_FILESWITCHER_PANEL) {};
+	VerticalFileSwitcher() : DockingDlgInterface(IDD_DOCLIST) {}
 
-	void init(HINSTANCE hInst, HWND hPere, HIMAGELIST hImaLst) {
+	void init(HINSTANCE hInst, HWND hPere) override {
 		DockingDlgInterface::init(hInst, hPere);
-		_hImaLst = hImaLst;
-	};
+		setImageList();
+	}
 
-    virtual void display(bool toShow = true) const {
-        DockingDlgInterface::display(toShow);
-    };
+	void display(bool toShow = true) const override;
 
-    void setParent(HWND parent2set){
-        _hParent = parent2set;
-    };
-	
+	void setParent(HWND parent2set){
+		_hParent = parent2set;
+	}
+
 	//Activate document in scintilla by using the internal index
-	void activateDoc(TaskLstFnStatus *tlfs) const;
+	void activateDoc(OpenedDocInfo *odi) const;
 
-	int newItem(BufferID bufferID, int iView){
+	void closeDoc(OpenedDocInfo *odi) const;
+
+	int newItem(BufferID bufferID, int iView) {
 		return _fileListView.newItem(bufferID, iView);
-	};
+	}
 
-	int closeItem(BufferID bufferID, int iView){
+	int closeItem(BufferID bufferID, int iView) {
 		return _fileListView.closeItem(bufferID, iView);
-	};
+	}
 
 	void activateItem(BufferID bufferID, int iView) {
 		_fileListView.activateItem(bufferID, iView);
-	};
+	}
 
 	void setItemIconStatus(BufferID bufferID) {
 		_fileListView.setItemIconStatus(bufferID) ;
-	};
+	}
 
-	generic_string getFullFilePath(size_t i) const {
+	void setItemColor(BufferID bufferID) {
+		_fileListView.setItemColor(bufferID);
+	}
+
+	std::wstring getFullFilePath(size_t i) const {
 		return _fileListView.getFullFilePath(i);
-	};
+	}
 
-	int setHeaderOrder(int columnIndex);
+	SortDirection setHeaderOrder(int columnIndex);
 	void updateHeaderArrow();
 
 	int nbSelectedFiles() const {
 		return _fileListView.nbSelectedFiles();
-	};
+	}
 
-	std::vector<SwitcherFileInfo> getSelectedFiles(bool reverse = false) const {
+	std::vector<BufferViewInfo> getSelectedFiles(bool reverse = false) const {
 		return _fileListView.getSelectedFiles(reverse);
-	};
-	
+	}
+
 	void startColumnSort();
-	
+
 	void reload(){
 		_fileListView.reload();
 		startColumnSort();
-	};
-	
+	}
+
 	void updateTabOrder(){
-		if (_lastSortingDirection == SORT_DIRECTION_NONE) {
+		if (_lastSortingDirection == SortDirection::NONE) {
 			_fileListView.reload();
 		}
-	};
+	}
 
-	virtual void setBackgroundColor(COLORREF bgColour) {
-		_fileListView.setBackgroundColor(bgColour);
-    };
+	void setBackgroundColor(COLORREF bgColour) override;
 
-	virtual void setForegroundColor(COLORREF fgColour) {
+	void setForegroundColor(COLORREF fgColour) override {
 		_fileListView.setForegroundColor(fgColour);
-    };
+	}
+
+	bool setImageList(bool changeIconSet = true);
+
 protected:
-	virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+	HMENU _hGlobalMenu = nullptr;
+	intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
+	void initPopupMenus();
+	void popupMenuCmd(int cmdID);
+
 private:
-	int _lastSortingColumn = 0;
-	int _lastSortingDirection = SORT_DIRECTION_NONE;
+	bool colHeaderRClick = false;
+	int _lastSortingColumn = -1;
+	SortDirection _lastSortingDirection = SortDirection::NONE;
 	VerticalFileSwitcherListView _fileListView;
 	HIMAGELIST _hImaLst = nullptr;
+
+	static COLORREF _bgColor;
+	static LRESULT listViewNotifyCustomDraw(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, const VerticalFileSwitcherListView& flv);
+	static LRESULT CALLBACK FileSwitcherNotifySubclass(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
+	static LRESULT CALLBACK ListViewParentNotifyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
+
+	void onDpiChanged([[maybe_unused]] UINT prevDpi) override {
+		setFontForChild(_fileListView.getHSelf());
+		setImageList(false);
+	}
 };

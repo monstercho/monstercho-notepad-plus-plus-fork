@@ -15,8 +15,8 @@
 					<Item menuId="tools" name="&amp;Aisinas"/>
 					<Item menuId="macro" name="Macrò"/>
 					<Item menuId="run" name="Executar"/>
-					<Item idName="Plugins" name="Ajustons"/>
-					<Item idName="Window" name="Fenèstra"/>
+					<Item menuId="Plugins" name="Ajustons"/>
+					<Item menuId="Window" name="Fenèstra"/>
 				</Entries>
 
 				<!-- Sub Menu Entries -->
@@ -24,7 +24,7 @@
 					<Item subMenuId="file-openFolder" name="Dobrir lo dorsièr parent"/>
 					<Item subMenuId="file-closeMore" name="Tampar mai"/>
 					<Item subMenuId="file-recentFiles" name="Fichièrs recents"/>
-					<Item subMenuId="edit-copyToClipboard"  name="Copiar dins lo quichapapièrs"/>
+					<Item subMenuId="edit-copyToClipboard" name="Copiar dins lo quichapapièrs"/>
 					<Item subMenuId="edit-indent" name="Indentacion"/>
 					<Item subMenuId="edit-convertCaseTo" name="MAJUSCULA/minuscula"/>
 					<Item subMenuId="edit-lineOperations" name="Operacions de linhas"/>
@@ -39,31 +39,31 @@
 					<Item subMenuId="search-jumpUp" name="Anar al precedent"/>
 					<Item subMenuId="search-jumpDown" name="Anar al seguent"/>
 					<Item subMenuId="search-bookmark" name="Marca-paginas"/>
-					<Item subMenuId="view-showSymbol"  name="Mostrar los simbòls"/>
-					<Item subMenuId="view-zoom"  name="Zoom"/>
-					<Item subMenuId="view-moveCloneDocument"  name="Desplaçar/Clonar lo document actual"/>
-					<Item subMenuId="view-tab"  name="Onglet"/>
+					<Item subMenuId="view-showSymbol" name="Mostrar los simbòls"/>
+					<Item subMenuId="view-zoom" name="Zoom"/>
+					<Item subMenuId="view-moveCloneDocument" name="Desplaçar/Clonar lo document actual"/>
+					<Item subMenuId="view-tab" name="Onglet"/>
 					<Item subMenuId="view-collapseLevel" name="Plegar lo nivèl"/>
 					<Item subMenuId="view-uncollapseLevel" name="Desplegar lo nivèl"/>
 					<Item subMenuId="view-project" name="Projècte"/>
-					<Item subMenuId="encoding-characterSets"  name="Codatge de caractèrs"/>
-					<Item subMenuId="encoding-arabic"  name="Arab"/>
-					<Item subMenuId="encoding-baltic"  name="Baltic"/>
-					<Item subMenuId="encoding-celtic"  name="Celtic"/>
-					<Item subMenuId="encoding-cyrillic"  name="Cirillic"/>
-					<Item subMenuId="encoding-centralEuropean"  name="Europèu central"/>
-					<Item subMenuId="encoding-chinese"  name="Chinés"/>
-					<Item subMenuId="encoding-easternEuropean"  name="Europèu oriental"/>
-					<Item subMenuId="encoding-greek"  name="Grèc"/>
-					<Item subMenuId="encoding-hebrew"  name="Ebrèu"/>
-					<Item subMenuId="encoding-japanese"  name="Japonés"/>
+					<Item subMenuId="encoding-characterSets" name="Codatge de caractèrs"/>
+					<Item subMenuId="encoding-arabic" name="Arab"/>
+					<Item subMenuId="encoding-baltic" name="Baltic"/>
+					<Item subMenuId="encoding-celtic" name="Celtic"/>
+					<Item subMenuId="encoding-cyrillic" name="Cirillic"/>
+					<Item subMenuId="encoding-centralEuropean" name="Europèu central"/>
+					<Item subMenuId="encoding-chinese" name="Chinés"/>
+					<Item subMenuId="encoding-easternEuropean" name="Europèu oriental"/>
+					<Item subMenuId="encoding-greek" name="Grèc"/>
+					<Item subMenuId="encoding-hebrew" name="Ebrèu"/>
+					<Item subMenuId="encoding-japanese" name="Japonés"/>
 					<Item subMenuId="encoding-korean" name="Corean"/>
 					<Item subMenuId="encoding-northEuropean" name="Europèu del nòrd"/>
 					<Item subMenuId="encoding-thai" name="Tai"/>
 					<Item subMenuId="encoding-turkish" name="Turc"/>
 					<Item subMenuId="encoding-westernEuropean" name="Europèu occidental"/>
 					<Item subMenuId="encoding-vietnamese" name="Vietnamian"/>
-					<Item subMenuId="settings-import"  name="Importar"/>
+					<Item subMenuId="settings-import" name="Importar"/>
 					<Item subMenuId="tools-md5" name="MD5"/>
 				</SubEntries>
 
@@ -125,7 +125,6 @@
 					<Item id="42030" name="Copiar lo nom del fichièr actiu"/>
 					<Item id="42031" name="Copiar lo camin complet del repertòri actiu"/>
 					<Item id="42032" name="Aviar la macrò mai d'un còp..."/>
-					<Item id="42033" name="Suprimir l'atribut Lectura-Sola"/>
 					<Item id="42034" name="Editor colomna..."/>
 					<Item id="42035" name="Comentar la linha"/>
 					<Item id="42036" name="Descomentar la linha"/>
@@ -323,28 +322,28 @@
 			</Splitter>
 			
 			<TabBar>
-					<Item CMID="0" name="Tampar"/>
-					<Item CMID="1" name="Tampar totes levat aqueste"/>
-					<Item CMID="2" name="Salvar"/>
-					<Item CMID="3" name="Salvar coma..."/>
-					<Item CMID="4" name="estampar"/>
-					<Item CMID="5" name="Anar a una autra visualizacion"/>
-					<Item CMID="6" name="Clonar dins una autra visualizacion"/>
-					<Item CMID="7" name="Salvar lo camin de fichièr complet dins lo quichapapièrs"/>
-					<Item CMID="8" name="Salvar lo nom de fichièr dins lo quichapapièrs"/>
-					<Item CMID="9" name="Salvar lo camin del dorsièr dins lo quichapapièrs"/>
-					<Item CMID="10" name="Tornar nomenar"/>
-					<Item CMID="11" name="Suprimir"/>
-					<Item CMID="12" name="Lectura-Sola"/>
-					<Item CMID="13" name="Suprimir l'atribut Lectura-Sola"/>
-					<Item CMID="14" name="Desplaçar dins una novèla fenèstra"/>
-					<Item CMID="15" name="Dobrir dins una novèla fenèstra"/>
-					<Item CMID="16" name="Tornar cargar"/>
-					<Item CMID="17" name="Tampar tot a esquèrra"/>
-					<Item CMID="18" name="Tampar tot a dreita"/>
-					<Item CMID="19" name="Dobrir lo dorsièr parent dins l'explorator"/>
-					<Item CMID="20" name="Dobrir lo dorsièr parent dins cmd"/>
-					<Item CMID="21" name="Dobrir dins la visualizacion per defaut"/>
+				<Item CMID="0" name="Tampar"/>
+				<Item CMID="1" name="Tampar totes levat aqueste"/>
+				<Item CMID="2" name="Salvar"/>
+				<Item CMID="3" name="Salvar coma..."/>
+				<Item CMID="4" name="estampar"/>
+				<Item CMID="5" name="Anar a una autra visualizacion"/>
+				<Item CMID="6" name="Clonar dins una autra visualizacion"/>
+				<Item CMID="7" name="Salvar lo camin de fichièr complet dins lo quichapapièrs"/>
+				<Item CMID="8" name="Salvar lo nom de fichièr dins lo quichapapièrs"/>
+				<Item CMID="9" name="Salvar lo camin del dorsièr dins lo quichapapièrs"/>
+				<Item CMID="10" name="Tornar nomenar"/>
+				<Item CMID="11" name="Suprimir"/>
+				<Item CMID="12" name="Lectura-Sola"/>
+				<Item CMID="13" name="Suprimir l'atribut Lectura-Sola"/>
+				<Item CMID="14" name="Desplaçar dins una novèla fenèstra"/>
+				<Item CMID="15" name="Dobrir dins una novèla fenèstra"/>
+				<Item CMID="16" name="Tornar cargar"/>
+				<Item CMID="17" name="Tampar tot a esquèrra"/>
+				<Item CMID="18" name="Tampar tot a dreita"/>
+				<Item CMID="19" name="Dobrir lo dorsièr parent dins l'explorator"/>
+				<Item CMID="20" name="Dobrir lo dorsièr parent dins cmd"/>
+				<Item CMID="21" name="Dobrir dins la visualizacion per defaut"/>
 			</TabBar>
 		</Menu>
 		
@@ -361,28 +360,25 @@
 				<Item id="1614" name="Comptar"/>
 				<Item id="1615" name="Recercar tot"/>
 				<Item id="1616" name="Marcar las linhas"/>
-				<Item id="1617" name="Estil dels elements trobats"/>
 				<Item id="1618" name="Voidar a cada recèrca"/>
-				<Item id="1621" name="Direccion"/>
 				<Item id="1611" name="Rem&amp;plaçar per :"/>
 				<Item id="1608" name="&amp;Remplaçar"/>
 				<Item id="1609" name="Remplaçar &amp;tot"/>
-			 	<Item id="1687" name="A la pèrda del focus"/>
-			 	<Item id="1688" name="Totjorn"/>
-			 	<Item id="1632" name="Dins la seleccion"/>
-			 	<Item id="1633" name="Voidar"/>
-			 	<Item id="1635" name="Remplaçar dins totes los documents dobèrts"/>
-			 	<Item id="1636" name="Recercar dins totes los documents dobèrts"/>
-			 	<Item id="1654" name="Filtres :"/>
-			 	<Item id="1655" name="Dorsièr :"/>
-			 	<Item id="1656" name="Los recercar totes"/>
-			 	<Item id="1658" name="Amb los sos-dorsièrs"/>
-			 	<Item id="1659" name="Dorsièrs amagats"/>
-			 	<Item id="1624" name="Mòde de recèrca"/>
-			 	<Item id="1625" name="Normal"/>
-			 	<Item id="1626" name="Espandit (\n, \r, \t, \0, \x...)"/>
+				<Item id="1687" name="A la pèrda del focus"/>
+				<Item id="1688" name="Totjorn"/>
+				<Item id="1632" name="Dins la seleccion"/>
+				<Item id="1633" name="Voidar"/>
+				<Item id="1635" name="Remplaçar dins totes los documents dobèrts"/>
+				<Item id="1636" name="Recercar dins totes los documents dobèrts"/>
+				<Item id="1654" name="Filtres :"/>
+				<Item id="1655" name="Dorsièr :"/>
+				<Item id="1656" name="Los recercar totes"/>
+				<Item id="1658" name="Amb los sos-dorsièrs"/>
+				<Item id="1659" name="Dorsièrs amagats"/>
+				<Item id="1624" name="Mòde de recèrca"/>
+				<Item id="1625" name="Normal"/>
+				<Item id="1626" name="Espandit (\n, \r, \t, \0, \x...)"/>
 				<Item id="1660" name="Remplaçar dins los fichièrs"/>
-				<Item id="1661" name="Seguir lo document actiu"/>
 				<Item id="1641" name="Trobar tot dins lo document actiu"/>
 				<Item id="1686" name="Transparéncia"/>
 				<Item id="1703" name="&amp;. cerca linhas novèlas"/>
@@ -418,16 +414,16 @@
 				<Item id="1904" name="Salvar..."/>
 			</Run>
 			
-			 <MD5FromFilesDlg title="Generar MD5 dempuèi los fichièrs">
+			<MD5FromFilesDlg title="Generar MD5 dempuèi los fichièrs">
 				<Item id="1922" name="Causir los fichièrs per generar lo MD5..."/>
 				<Item id="1924" name="Copiar dins lo quichapapièrs"/>
-				<Item id="2"    name="Tampar"/>
+				<Item id="2" name="Tampar"/>
 			</MD5FromFilesDlg>
 
 			<MD5FromTextDlg title="Generar MD5">
 				<Item id="1932" name="Tractar cada linha coma una cadena de caractèrs diferenta"/>
 				<Item id="1934" name="Copiar dins la quichapapièrs"/>
-				<Item id="2"    name="Tampar"/>
+				<Item id="2" name="Tampar"/>
 			</MD5FromTextDlg>
 
 			<StyleConfig title="Configurator d'estil">
@@ -663,19 +659,16 @@
 			<Preference title="Preferéncia">
 				<Item id="6001" name="Tampar"/>
 				<Global title="Global">
-					<Item id="6101" name="Barra d'aisinas"/>
 					<Item id="6102" name="Amagar"/>
 					<Item id="6103" name="Icònas pichonas"/>
 					<Item id="6104" name="Icònas bèlas"/>
 					<Item id="6105" name="Icònas pichonas estandard"/>
 
-					<Item id="6106" name="Barra d'onglets"/>
 					<Item id="6107" name="Redusir"/>
 					<Item id="6108" name="Verrolhar (pas de rebalar-depausar)"/>
 					<Item id="6109" name="Mostrar los onglets inactius"/>
 					<Item id="6110" name="Barra colorada sus l'onglet actiu"/>
 
-					<Item id="6111" name="Mostrar la barra d'estat"/>
 					<Item id="6112" name="Boton per tampar sus cada onglet"/>
 					<Item id="6113" name="Doble clic per tampar lo document"/>
 					<Item id="6118" name="Amagar"/>
@@ -698,7 +691,6 @@
 					<Item id="6221" name="R"/>
 					<Item id="6222" name="L"/>
 					<Item id="6224" name="Paramètres de multi-edicion"/>
-					<Item id="6225" name="Activar (Ctrl + clic/seleccion)"/>
 					<Item id="6201" name="Estil d'agropament"/>
 					<Item id="6202" name="Simple"/>
 					<Item id="6203" name="Sageta"/>
@@ -839,7 +831,6 @@
 				</Backup>
 				
 				<AutoCompletion title="Auto-complecion">
-					<Item id="6115" name="Indentacion automatica"/>
 					<Item id="6807" name="Auto-compleion"/>
 					<Item id="6808" name="Activar l'auto-complecion per cada entrada"/>
 					<Item id="6809" name="Complecion de fonccion"/>
@@ -890,8 +881,6 @@
 				</SearchEngine>
 				
 				<MISC title="Autres">
-					<Item id="6307" name="Activar"/>
-					<Item id="6308" name="Minimizar dins la barra d'estat sistèma"/>
 					<Item id="6312" name="Auto-deteccion de l'estatut de fichièr"/>
 					<Item id="6313" name="Actualizacion discreta"/>
 					<Item id="6318" name="Paramètre de ligam clicable"/>
@@ -942,7 +931,7 @@
 				<Item id="2" name="Anullar"/>
 			</ColumnEditor>
 		</Dialog>
-		<MessageBox> <!-- $INT_REPLACE$ is a place holder, don't translate it -->
+		<MessageBox><!-- $INT_REPLACE$ is a place holder, don't translate it -->
 			<ContextMenuXmlEditWarning title="Modificacion de contextMenu.xml" message="Modificar contextMenu.xml vos permet de modificar lo menú contextual de Notepad++.
 Deuretz tornar lançar Notepad++ per que siá efectiu."/>
 			<NppHelpAbsentWarning title="Lo fichièr exista pas" message="
@@ -1025,11 +1014,11 @@ Deuretz tornar lançar Notepad++ per que siá efectiu."/>
 		<ClipboardHistory>
 			<PanelTitle name="Istoric del quichapapièrs"/>
 		</ClipboardHistory>
-		<DocSwitcher>
+		<DocList>
 			<PanelTitle name="Cambiaire de documents"/>
 			<ColumnName name="Nom"/>
 			<ColumnExt name="Ext."/>
-		</DocSwitcher>
+		</DocList>
 		<AsciiInsertion>
 			<PanelTitle name="Panèl d'insercion ASCII"/>
 			<ColumnVal name="Valor"/>
@@ -1041,13 +1030,13 @@ Deuretz tornar lançar Notepad++ per que siá efectiu."/>
 		</DocumentMap>
 		<FunctionList>
 			<PanelTitle name="Tièra de fonccions"/>
-			<SortTip name="Ordenar" />
-			<ReloadTip name="Tornar cargar" />
+			<SortTip name="Ordenar"/>
+			<ReloadTip name="Tornar cargar"/>
 		</FunctionList>
 		<FolderAsWorkspace>
 			<PanelTitle name="Dorsièr coma espaci de trabalh"/>
 			<SelectFolderFromBrowserString name="Seleccionar un dorsièr d'ajustar dins lo panèl Select a folder to add in Dorsièr coma espaci de trabalh"/>
-			<Menus>
+			<Menu>
 				<Item id="3511" name="Tirar"/>
 				<Item id="3512" name="Tirar tot"/>
 				<Item id="3513" name="Ajustar"/>
@@ -1057,7 +1046,7 @@ Deuretz tornar lançar Notepad++ per que siá efectiu."/>
 				<Item id="3517" name="Cercar dins los fichièrs..."/>
 				<Item id="3518" name="Explorador aicí"/>
 				<Item id="3519" name="CMD aicí"/>
-			</Menus>
+			</Menu>
 		</FolderAsWorkspace>
 		<ProjectManager>
 			<PanelTitle name="Projècte"/>

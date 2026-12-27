@@ -1,4 +1,6 @@
-// Unit Tests for Scintilla internal data structures
+/** @file testDecoration.cxx
+ ** Unit Tests for Scintilla internal data structures
+ **/
 
 #include <cstddef>
 #include <cstring>
@@ -6,10 +8,11 @@
 #include <stdexcept>
 #include <string_view>
 #include <vector>
+#include <optional>
 #include <algorithm>
 #include <memory>
 
-#include "Platform.h"
+#include "Debugging.h"
 
 #include "Position.h"
 #include "SplitVector.h"
@@ -19,9 +22,9 @@
 
 #include "catch.hpp"
 
-const int indicator=4;
+constexpr int indicator=4;
 
-using namespace Scintilla;
+using namespace Scintilla::Internal;
 
 // Test Decoration.
 
@@ -63,7 +66,7 @@ TEST_CASE("DecorationList") {
 	}
 
 	SECTION("HasCorrectCurrentValue") {
-		const int value = 55;
+		constexpr int value = 55;
 		decol->SetCurrentValue(value);
 		REQUIRE(value == decol->GetCurrentValue());
 	}
@@ -71,9 +74,9 @@ TEST_CASE("DecorationList") {
 	SECTION("ExpandSetValues") {
 		decol->SetCurrentIndicator(indicator);
 		decol->InsertSpace(0, 9);
-		const int value = 59;
-		const Sci::Position position = 4;
-		const Sci::Position fillLength = 3;
+		constexpr int value = 59;
+		constexpr Sci::Position position = 4;
+		constexpr Sci::Position fillLength = 3;
 		auto fr = decol->FillRange(position, value, fillLength);
 		REQUIRE(fr.changed);
 		REQUIRE(fr.position == 4);
@@ -82,7 +85,7 @@ TEST_CASE("DecorationList") {
 		REQUIRE(decol->AllOnFor(5) == (1 << indicator));
 		REQUIRE(decol->Start(indicator, 5) == 4);
 		REQUIRE(decol->End(indicator, 5) == 7);
-		const int indicatorB=6;
+		constexpr int indicatorB=6;
 		decol->SetCurrentIndicator(indicatorB);
 		fr = decol->FillRange(position, value, fillLength);
 		REQUIRE(fr.changed);
@@ -90,6 +93,48 @@ TEST_CASE("DecorationList") {
 		decol->DeleteRange(5, 1);
 		REQUIRE(decol->Start(indicatorB, 5) == 4);
 		REQUIRE(decol->End(indicatorB, 5) == 6);
+	}
+
+	SECTION("DeleteRange") {
+		decol->SetCurrentIndicator(indicator);
+		decol->InsertSpace(0, 9);
+		constexpr int value = 59;
+		constexpr Sci::Position position = 4;
+		constexpr Sci::Position fillLength = 3;
+		decol->FillRange(position, value, fillLength);
+		decol->DeleteRange(position, fillLength);
+		// Only decorator became empty so removed -> both start and end are 0
+		REQUIRE(decol->Start(indicator, 5) == 0);
+		REQUIRE(decol->End(indicator, 5) == 0);
+	}
+
+	SECTION("DeleteLexerDecorations") {
+		// indicator 4 is a lexer decoration so will be removed
+		decol->SetCurrentIndicator(indicator);
+		decol->InsertSpace(0, 9);
+		constexpr int value = 59;
+		constexpr Sci::Position position = 4;
+		constexpr Sci::Position fillLength = 3;
+		decol->FillRange(position, value, fillLength);
+		decol->DeleteLexerDecorations();
+		// Only decorator became empty so removed -> both start and end are 0
+		REQUIRE(decol->Start(indicator, 5) == 0);
+		REQUIRE(decol->End(indicator, 5) == 0);
+	}
+
+	SECTION("DeleteFillRangeReverse") {
+		// indicator 4 is a lexer decoration so will be removed
+		decol->SetCurrentIndicator(indicator);
+		decol->InsertSpace(0, 9);
+		constexpr int value = 59;
+		constexpr Sci::Position position = 4;
+		constexpr Sci::Position fillLength = 3;
+		// Fill range with one value then reverse by filling with 0 which should invert the initial fill
+		decol->FillRange(position, value, fillLength);
+		decol->FillRange(position, 0, fillLength);
+		// Only decorator became empty so removed -> both start and end are 0
+		REQUIRE(decol->Start(indicator, 5) == 0);
+		REQUIRE(decol->End(indicator, 5) == 0);
 	}
 
 }

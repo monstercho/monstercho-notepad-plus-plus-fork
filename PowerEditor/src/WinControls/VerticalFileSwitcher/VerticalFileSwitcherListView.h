@@ -17,77 +17,154 @@
 
 #pragma once
 
-#include "Window.h"
+#include <windows.h>
+
+#include <commctrl.h>
+
+#include <concepts>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Buffer.h"
+#include "NppDarkMode.h"
 #include "TaskListDlg.h"
+#include "Window.h"
 
-class Buffer;
-typedef Buffer * BufferID;	//each buffer has unique ID by which it can be retrieved
+#define FS_ROOTNODE					"DocList"
+#define FS_CLMNNAME					"ColumnName"
+#define FS_CLMNEXT					"ColumnExt"
+#define FS_CLMNPATH					"ColumnPath"
+#define FS_LVGROUPS					"ListGroups"
 
-#define SORT_DIRECTION_NONE     -1
-#define SORT_DIRECTION_UP     0
-#define SORT_DIRECTION_DOWN   1
-
-struct SwitcherFileInfo {
-	BufferID _bufID;
-	int _iView;
-
-	SwitcherFileInfo() = delete;
-	SwitcherFileInfo(BufferID buf, int view) : _bufID(buf), _iView(view){};
-};
 
 class VerticalFileSwitcherListView : public Window
 {
 public:
 	VerticalFileSwitcherListView() = default;
-	virtual ~VerticalFileSwitcherListView() = default;
+	~VerticalFileSwitcherListView() override = default;
 
-	virtual void init(HINSTANCE hInst, HWND parent, HIMAGELIST hImaLst);
-	virtual void destroy();
+	virtual void init(HINSTANCE hInst, HWND hParent, UINT_PTR listViewID, HIMAGELIST hImaLst);
+	void destroy() override;
 	void initList();
 	BufferID getBufferInfoFromIndex(int index, int & view) const;
-	void setBgColour(int i) {
-		ListView_SetItemState(_hSelf, i, LVIS_SELECTED|LVIS_FOCUSED, 0xFF);
-	}
 	int newItem(BufferID bufferID, int iView);
 	int closeItem(BufferID bufferID, int iView);
 	void activateItem(BufferID bufferID, int iView);
 	void setItemIconStatus(BufferID bufferID);
-	generic_string getFullFilePath(size_t i) const;
+	std::wstring getFullFilePath(size_t i) const;
+	void setItemColor(BufferID bufferID);
 	
-	void insertColumn(const TCHAR *name, int width, int index);
+	void insertColumn(const wchar_t *name, int width, int index);
 	void resizeColumns(int totalWidth);
 	void deleteColumn(size_t i) {
 		ListView_DeleteColumn(_hSelf, i);
-	};
+	}
 	int nbSelectedFiles() const {
-		return static_cast<int32_t>(SendMessage(_hSelf, LVM_GETSELECTEDCOUNT, 0, 0));
-	};
+		return static_cast<int>(::SendMessage(_hSelf, LVM_GETSELECTEDCOUNT, 0, 0));
+	}
 
-	std::vector<SwitcherFileInfo> getSelectedFiles(bool reverse = false) const;
+	std::vector<BufferViewInfo> getSelectedFiles(bool reverse = false) const;
 	void reload();
+	void redrawItems();
+	void ensureVisibleCurrentItem() const {
+		ListView_EnsureVisible(_hSelf, _currentIndex, false);
+	}
 
 	void setBackgroundColor(COLORREF bgColour) {
 		ListView_SetBkColor(_hSelf, bgColour);
 		ListView_SetTextBkColor(_hSelf, bgColour);
 		redraw(true);
-    };
+	}
 
 	void setForegroundColor(COLORREF fgColour) {
 		ListView_SetTextColor(_hSelf, fgColour);
 		redraw(true);
-    };
+	}
+
+	void reSizeToWH(int width, int height);
+
+	void setDarkTheme() {
+		NppDarkMode::setDarkListView(_hSelf);
+		NppDarkMode::setDarkTooltips(_hSelf, NppDarkMode::ToolTipsType::listview);
+	}
+
+	HIMAGELIST setImageList(HIMAGELIST hImgLst) {
+		return ListView_SetImageList(_hSelf, hImgLst, LVSIL_SMALL);
+	}
+
+	OpenedDocInfo* getOpenedDocInfo(size_t index) const {
+		LVITEM item{};
+		item.mask = LVIF_PARAM;
+		item.iItem = static_cast<int>(index);
+		ListView_GetItem(_hSelf, &item);
+		return _items.at(static_cast<size_t>(item.lParam))._odi.get();
+	}
+
+	int getDocColor(size_t index) const {
+		return getOpenedDocInfo(index)->_docColor;
+	}
 
 protected:
-	HIMAGELIST _hImaLst = nullptr;
-	WNDPROC _defaultProc = nullptr;
-	LRESULT runProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam);
+	struct VFSItem
+	{
+		VFSItem() = delete;
+		template<class... Args>
+			requires std::constructible_from<OpenedDocInfo, Args&&...>
+		explicit VFSItem(Args&&... args)
+			: _odi(std::make_unique<OpenedDocInfo>(std::forward<Args>(args)...))
+			, _path(std::filesystem::path(_odi->_fullPathName))
+		{}
 
-	static LRESULT CALLBACK staticProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam) {
-		return (((VerticalFileSwitcherListView *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA)))->runProc(hwnd, Message, wParam, lParam));
+		~VFSItem() = default;
+
+		VFSItem(const VFSItem&) = delete;
+		VFSItem& operator=(const VFSItem&) = delete;
+
+		VFSItem(VFSItem&&) noexcept = default;
+		VFSItem& operator=(VFSItem&&) noexcept = default;
+
+		std::unique_ptr<OpenedDocInfo> _odi;
+		std::filesystem::path _path;
+
+		std::wstring getFn(bool includeExt = false) const {
+			return includeExt ? _path.filename().wstring() : _path.stem().wstring();
+		}
+
+		std::wstring getExt() const {
+			return _path.has_extension() ? _path.extension().wstring() : L"";
+		}
+
+		std::wstring getDir() const {
+			if (!_path.has_parent_path())
+			{
+				return L"";
+			}
+
+			std::wstring dir = _path.parent_path().wstring();
+			if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/')
+			{
+				dir += L'\\';
+			}
+
+			return dir;
+		}
 	};
+
+	std::vector<VFSItem> _items;
+
+	int _currentIndex = 0;
+
+	using Window::init;
+	using Window::reSizeToWH;
 
 	int find(BufferID bufferID, int iView) const;
 	int add(BufferID bufferID, int iView);
 	void remove(int index);
 	void removeAll();
+	void selectCurrentItem() const {
+		ListView_SetItemState(_hSelf, _currentIndex, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+	}
 };

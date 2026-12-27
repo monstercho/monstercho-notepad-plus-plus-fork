@@ -13,95 +13,111 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
 #pragma once
+
+#include <windows.h>
+
+#include <string>
+
 #include "Notepad_plus.h"
+#include "Parameters.h"
+#include "Window.h"
+#include "dpiManagerV2.h"
+#include "resource.h"
 
-const TCHAR COMMAND_ARG_HELP[] = TEXT("Usage :\r\
-\r\
-notepad++ [--help] [-multiInst] [-noPlugin] [-lLanguage] [-LlangCode] [-nLineNumber] [-cColumnNumber] [-pPosition] [-xLeftPos] [-yTopPos] [-nosession] [-notabbar] [-ro] [-systemtray] [-loadingTime] [-alwaysOnTop] [-openSession] [-r] [-qn=\"Easter egg name\" | -qt=\"a text to display.\" | -qf=\"D:\\my quote.txt\"] [-qSpeed1|2|3] [-quickPrint] [-settingsDir=\"d:\\your settings dir\\\"] [-openFoldersAsWorkspace]  [-titleAdd=\"additional title bar text\"][filePath]\r\
-\r\
---help : This help message\r\
--multiInst : Launch another Notepad++ instance\r\
--noPlugin : Launch Notepad++ without loading any plugin\r\
--l : Open file or Ghost type with syntax highlighting of choice\r\
--udl=\"My UDL Name\": Open file by applying User Defined Language\r\
--L : Apply indicated localization, langCode is browser language code\r\
--n : Scroll to indicated line on filePath\r\
--c : Scroll to indicated column on filePath\r\
--p : Scroll to indicated position on filePath\r\
--x : Move Notepad++ to indicated left side position on the screen\r\
--y : Move Notepad++ to indicated top position on the screen\r\
--nosession : Launch Notepad++ without previous session\r\
--notabbar : Launch Notepad++ without tabbar\r\
--ro : Make the filePath read only\r\
--systemtray : Launch Notepad++ directly in system tray\r\
--loadingTime : Display Notepad++ loading time\r\
--alwaysOnTop : Make Notepad++ always on top\r\
--openSession : Open a session. filePath must be a session file\r\
--r : Open files recursively. This argument will be ignored\r\
-     if filePath contain no wildcard character\r\
--qn=\"Easter egg name\": Ghost type easter egg via its name\r\
--qt=\"text to display.\": Ghost type the given text\r\
--qf=\"D:\\my quote.txt\": Ghost type a file content via the file path\r\
--qSpeed : Ghost typing speed. Value from 1 to 3 for slow, fast and fastest\r\
--quickPrint : Print the file given as argument then quit Notepad++\r\
--settingsDir=\"d:\\your settings dir\\\": Override the default settings dir\r\
--openFoldersAsWorkspace: open filePath of folder(s) as workspace\r\
--titleAdd=\"string\": add string to Notepad++ title bar\r\
-filePath : file or folder name to open (absolute or relative path name)\r\
-");
-
+inline constexpr int splitterSize = 8;
 
 class Notepad_plus_Window : public Window
 {
 public:
-	void init(HINSTANCE, HWND, const TCHAR *cmdLine, CmdLineParams *cmdLineParams);
+	void init(HINSTANCE hInst, HWND parent, const wchar_t* cmdLine, CmdLineParams* cmdLineParams);
 
 	bool isDlgsMsg(MSG *msg) const;
 
 	HACCEL getAccTable() const {
 		return _notepad_plus_plus_core.getAccTable();
-	};
+	}
 
-	bool emergency(const generic_string& emergencySavedDir) {
+	bool emergency(const wchar_t* emergencySavedDir) {
 		return _notepad_plus_plus_core.emergency(emergencySavedDir);
-	};
+	}
 
 	bool isPrelaunch() const {
 		return _isPrelaunch;
-	};
+	}
 
 	void setIsPrelaunch(bool val) {
 		_isPrelaunch = val;
-	};
+	}
 
-	generic_string getPluginListVerStr() const {
+	std::wstring getPluginListVerStr() const {
 		return _notepad_plus_plus_core.getPluginListVerStr();
-	};
+	}
 
-	virtual void destroy() {
+	void destroy() override {
 		if (_hIconAbsent)
 			::DestroyIcon(_hIconAbsent);
 		::DestroyWindow(_hSelf);
-	};
+	}
 
-	static const TCHAR * getClassName() {
+	static const wchar_t * getClassName() {
 		return _className;
-	};
+	}
 
-	HICON getAbsentIcoHandle() {
+	HICON getAbsentIcoHandle() const {
 		return _hIconAbsent;
-	};
+	}
 
-	static HWND gNppHWND;	//static handle to Notepad++ window, NULL if non-existant
+	static HWND gNppHWND;	//static handle to Notepad++ window, NULL if non-existent
 
+	void setStartupBgColor(COLORREF BgColor);
+
+	static void loadTrayIcon(HINSTANCE hinst, HICON* icon) {
+		DPIManagerV2::loadIcon(hinst, MAKEINTRESOURCE(IDI_M30ICON), ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON), icon);
+	}
+
+	bool addClipboardListener() {
+		if (!_isClipboardListener)
+		{
+			_isClipboardListener = ::AddClipboardFormatListener(_hSelf);
+#ifndef NDEBUG
+			if (!_isClipboardListener)
+			{
+				std::wstring msg = L"AddClipboardFormatListener failed!\n\nErrorCode: ";
+				msg += std::to_wstring(::GetLastError());
+				::MessageBoxW(_hSelf, msg.c_str(), L"Notepad_plus_Window::addClipboardListener", MB_OK | MB_APPLMODAL | MB_ICONWARNING);
+			}
+#endif
+		}
+		return _isClipboardListener;
+	}
+
+	void removeClipboardListener() {
+		if (_isClipboardListener)
+		{
+			_isClipboardListener = false;
+#ifdef NDEBUG
+			::RemoveClipboardFormatListener(_hSelf);
+#else
+			BOOL bRemoved = ::RemoveClipboardFormatListener(_hSelf);
+			if (!bRemoved)
+			{
+				std::wstring msg = L"RemoveClipboardFormatListener failed!\n\nErrorCode: ";
+				msg += std::to_wstring(::GetLastError());
+				::MessageBoxW(_hSelf, msg.c_str(), L"Notepad_plus_Window::removeClipboardListener", MB_OK | MB_APPLMODAL | MB_ICONWARNING);
+			}
+#endif
+		}
+	}
 
 private:
 	Notepad_plus _notepad_plus_plus_core;
 	static LRESULT CALLBACK Notepad_plus_Proc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam);
 	LRESULT runProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam);
 
-	static const TCHAR _className[32];
+	static constexpr wchar_t _className[32] = L"Notepad++";
 	bool _isPrelaunch = false;
 	bool _disablePluginsManager = false;
 
@@ -109,4 +125,8 @@ private:
 	std::wstring _userQuote; // keep the availability of this string for thread using
 
 	HICON _hIconAbsent = nullptr;
+
+	bool _isClipboardListener = false;
+
+	using Window::init;
 };

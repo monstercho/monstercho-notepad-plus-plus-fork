@@ -1,14 +1,26 @@
-#include <Windows.h>
+#include <windows.h>
 
 #include "DarkMode.h"
 
 #include "IatHook.h"
 
-#include <Uxtheme.h>
-#include <Vssym32.h>
+#include <uxtheme.h>
+#include <vsstyle.h>
+#include <vssym32.h>
 
-#include <unordered_set>
+#include <cstdint>
+#include <cwchar>
 #include <mutex>
+#include <unordered_set>
+#include <utility>
+
+#if defined(__GNUC__) && __GNUC__ > 8
+#define WINAPI_LAMBDA_RETURN(return_t) -> return_t WINAPI
+#elif defined(__GNUC__)
+#define WINAPI_LAMBDA_RETURN(return_t) WINAPI -> return_t
+#else
+#define WINAPI_LAMBDA_RETURN(return_t) -> return_t
+#endif
 
 enum IMMERSIVE_HC_CACHE_MODE
 {
@@ -65,10 +77,14 @@ struct WINDOWCOMPOSITIONATTRIBDATA
 	SIZE_T cbData;
 };
 
+namespace NppDarkMode
+{
+	HBRUSH getDarkerTextBrush();
+}
+
 using fnRtlGetNtVersionNumbers = void (WINAPI *)(LPDWORD major, LPDWORD minor, LPDWORD build);
 using fnSetWindowCompositionAttribute = BOOL (WINAPI *)(HWND hWnd, WINDOWCOMPOSITIONATTRIBDATA*);
 // 1809 17763
-using fnShouldAppsUseDarkMode = bool (WINAPI *)(); // ordinal 132
 using fnAllowDarkModeForWindow = bool (WINAPI *)(HWND hWnd, bool allow); // ordinal 133
 using fnAllowDarkModeForApp = bool (WINAPI *)(bool allow); // ordinal 135, in 1809
 using fnFlushMenuThemes = void (WINAPI *)(); // ordinal 136
@@ -81,32 +97,20 @@ using fnShouldSystemUseDarkMode = bool (WINAPI *)(); // ordinal 138
 using fnSetPreferredAppMode = PreferredAppMode (WINAPI *)(PreferredAppMode appMode); // ordinal 135, in 1903
 using fnIsDarkModeAllowedForApp = bool (WINAPI *)(); // ordinal 139
 
-fnSetWindowCompositionAttribute _SetWindowCompositionAttribute = nullptr;
-fnShouldAppsUseDarkMode _ShouldAppsUseDarkMode = nullptr;
-fnAllowDarkModeForWindow _AllowDarkModeForWindow = nullptr;
-fnAllowDarkModeForApp _AllowDarkModeForApp = nullptr;
-fnFlushMenuThemes _FlushMenuThemes = nullptr;
-fnRefreshImmersiveColorPolicyState _RefreshImmersiveColorPolicyState = nullptr;
-fnIsDarkModeAllowedForWindow _IsDarkModeAllowedForWindow = nullptr;
-fnGetIsImmersiveColorUsingHighContrast _GetIsImmersiveColorUsingHighContrast = nullptr;
-fnOpenNcThemeData _OpenNcThemeData = nullptr;
+static fnSetWindowCompositionAttribute _SetWindowCompositionAttribute = nullptr;
+static fnAllowDarkModeForWindow _AllowDarkModeForWindow = nullptr;
+static fnAllowDarkModeForApp _AllowDarkModeForApp = nullptr;
+static fnFlushMenuThemes _FlushMenuThemes = nullptr;
+static fnRefreshImmersiveColorPolicyState _RefreshImmersiveColorPolicyState = nullptr;
+static fnIsDarkModeAllowedForWindow _IsDarkModeAllowedForWindow = nullptr;
+static fnGetIsImmersiveColorUsingHighContrast _GetIsImmersiveColorUsingHighContrast = nullptr;
+static fnOpenNcThemeData _OpenNcThemeData = nullptr;
 // 1903 18362
-//fnShouldSystemUseDarkMode _ShouldSystemUseDarkMode = nullptr;
-fnSetPreferredAppMode _SetPreferredAppMode = nullptr;
+static fnSetPreferredAppMode _SetPreferredAppMode = nullptr;
 
 bool g_darkModeSupported = false;
 bool g_darkModeEnabled = false;
-DWORD g_buildNumber = 0;
-
-bool ShouldAppsUseDarkMode()
-{
-	if (!_ShouldAppsUseDarkMode)
-	{
-		return false;
-	}
-
-	return _ShouldAppsUseDarkMode();
-}
+static DWORD g_buildNumber = 0;
 
 bool AllowDarkModeForWindow(HWND hWnd, bool allow)
 {
@@ -117,16 +121,17 @@ bool AllowDarkModeForWindow(HWND hWnd, bool allow)
 
 bool IsHighContrast()
 {
-	HIGHCONTRASTW highContrast = { sizeof(highContrast) };
-	if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, FALSE))
-		return highContrast.dwFlags & HCF_HIGHCONTRASTON;
+	HIGHCONTRASTW highContrast{};
+	highContrast.cbSize = sizeof(HIGHCONTRASTW);
+	if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(HIGHCONTRASTW), &highContrast, FALSE))
+		return (highContrast.dwFlags & HCF_HIGHCONTRASTON) == HCF_HIGHCONTRASTON;
 	return false;
 }
 
 void SetTitleBarThemeColor(HWND hWnd, BOOL dark)
 {
 	if (g_buildNumber < 18362)
-		SetPropW(hWnd, L"UseImmersiveDarkModeColors", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(dark)));
+		SetPropW(hWnd, L"UseImmersiveDarkModeColors", reinterpret_cast<HANDLE>(static_cast<intptr_t>(dark)));
 	else if (_SetWindowCompositionAttribute)
 	{
 		WINDOWCOMPOSITIONATTRIBDATA data = { WCA_USEDARKMODECOLORS, &dark, sizeof(dark) };
@@ -137,9 +142,9 @@ void SetTitleBarThemeColor(HWND hWnd, BOOL dark)
 void RefreshTitleBarThemeColor(HWND hWnd)
 {
 	BOOL dark = FALSE;
-	if (_IsDarkModeAllowedForWindow && _ShouldAppsUseDarkMode)
+	if (_IsDarkModeAllowedForWindow)
 	{
-		if (_IsDarkModeAllowedForWindow(hWnd) && _ShouldAppsUseDarkMode() && !IsHighContrast())
+		if (_IsDarkModeAllowedForWindow(hWnd) && !IsHighContrast())
 		{
 			dark = TRUE;
 		}
@@ -150,15 +155,20 @@ void RefreshTitleBarThemeColor(HWND hWnd)
 
 bool IsColorSchemeChangeMessage(LPARAM lParam)
 {
-	bool is = false;
-	if (lParam && (0 == lstrcmpi(reinterpret_cast<LPCWCH>(lParam), L"ImmersiveColorSet")) && _RefreshImmersiveColorPolicyState)
+	const bool isMsg = lParam && (_wcsicmp(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0);
+	if (isMsg)
 	{
-		_RefreshImmersiveColorPolicyState();
-		is = true;
+		if (_RefreshImmersiveColorPolicyState != nullptr)
+		{
+			_RefreshImmersiveColorPolicyState();
+		}
+
+		if (_GetIsImmersiveColorUsingHighContrast != nullptr)
+		{
+			_GetIsImmersiveColorUsingHighContrast(IMMERSIVE_HC_CACHE_MODE::IHCM_REFRESH);
+		}
 	}
-	if (_GetIsImmersiveColorUsingHighContrast)
-		_GetIsImmersiveColorUsingHighContrast(IHCM_REFRESH);
-	return is;
+	return isMsg;
 }
 
 bool IsColorSchemeChangeMessage(UINT message, LPARAM lParam)
@@ -170,13 +180,13 @@ bool IsColorSchemeChangeMessage(UINT message, LPARAM lParam)
 
 void AllowDarkModeForApp(bool allow)
 {
-	if (_AllowDarkModeForApp)
-		_AllowDarkModeForApp(allow);
-	else if (_SetPreferredAppMode)
+	if (_SetPreferredAppMode)
 		_SetPreferredAppMode(allow ? PreferredAppMode::ForceDark : PreferredAppMode::Default);
+	else if (_AllowDarkModeForApp)
+		_AllowDarkModeForApp(allow);
 }
 
-void FlushMenuThemes()
+static void FlushMenuThemes()
 {
 	if (_FlushMenuThemes)
 	{
@@ -186,8 +196,8 @@ void FlushMenuThemes()
 
 // limit dark scroll bar to specific windows and their children
 
-std::unordered_set<HWND> g_darkScrollBarWindows;
-std::mutex g_darkScrollBarMutex;
+static std::unordered_set<HWND> g_darkScrollBarWindows;
+static std::mutex g_darkScrollBarMutex;
 
 void EnableDarkScrollBarForWindowAndChildren(HWND hwnd)
 {
@@ -195,22 +205,25 @@ void EnableDarkScrollBarForWindowAndChildren(HWND hwnd)
 	g_darkScrollBarWindows.insert(hwnd);
 }
 
-bool IsWindowOrParentUsingDarkScrollBar(HWND hwnd)
+static bool IsWindowOrParentUsingDarkScrollBar(HWND hwnd)
 {
 	HWND hwndRoot = GetAncestor(hwnd, GA_ROOT);
 
 	std::lock_guard<std::mutex> lock(g_darkScrollBarMutex);
-	if (g_darkScrollBarWindows.count(hwnd)) {
+	if (g_darkScrollBarWindows.count(hwnd))
+	{
 		return true;
 	}
-	if (hwnd != hwndRoot && g_darkScrollBarWindows.count(hwndRoot)) {
+
+	if (hwnd != hwndRoot && g_darkScrollBarWindows.count(hwndRoot))
+	{
 		return true;
 	}
 
 	return false;
 }
 
-void FixDarkScrollBar()
+static void FixDarkScrollBar()
 {
 	HMODULE hComctl = LoadLibraryEx(L"comctl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	if (hComctl)
@@ -221,10 +234,11 @@ void FixDarkScrollBar()
 			DWORD oldProtect;
 			if (VirtualProtect(addr, sizeof(IMAGE_THUNK_DATA), PAGE_READWRITE, &oldProtect) && _OpenNcThemeData)
 			{
-				auto MyOpenThemeData = [](HWND hWnd, LPCWSTR classList) -> HTHEME {
+				auto MyOpenThemeData = [](HWND hWnd, LPCWSTR classList) WINAPI_LAMBDA_RETURN(HTHEME) {
 					if (wcscmp(classList, L"ScrollBar") == 0)
 					{
-						if (IsWindowOrParentUsingDarkScrollBar(hWnd)) {
+						if (IsWindowOrParentUsingDarkScrollBar(hWnd))
+						{
 							hWnd = nullptr;
 							classList = L"Explorer::ScrollBar";
 						}
@@ -239,7 +253,7 @@ void FixDarkScrollBar()
 	}
 }
 
-constexpr bool CheckBuildNumber(DWORD buildNumber)
+static constexpr bool CheckBuildNumber(DWORD buildNumber)
 {
 	return (buildNumber == 17763 || // 1809
 		buildNumber == 18362 || // 1903
@@ -247,12 +261,35 @@ constexpr bool CheckBuildNumber(DWORD buildNumber)
 		buildNumber == 19041 || // 2004
 		buildNumber == 19042 || // 20H2
 		buildNumber == 19043 || // 21H1
-		buildNumber >= 22000);  // Windows 11 insider builds
+		buildNumber == 19044 || // 21H2
+		(buildNumber > 19044 && buildNumber < 22000) || // Windows 10 any version > 21H2 
+		buildNumber >= 22000);  // Windows 11 builds
+}
+
+bool IsWindows10() // or later OS version
+{
+	return (g_buildNumber >= 17763);
+}
+
+bool IsWindows11() // or later OS version
+{
+	return (g_buildNumber >= 22000);
+}
+
+DWORD GetWindowsBuildNumber()
+{
+	return g_buildNumber;
 }
 
 void InitDarkMode()
 {
-	auto RtlGetNtVersionNumbers = reinterpret_cast<fnRtlGetNtVersionNumbers>(GetProcAddress(GetModuleHandle(L"ntdll.dll"), "RtlGetNtVersionNumbers"));
+	fnRtlGetNtVersionNumbers RtlGetNtVersionNumbers = nullptr;
+	HMODULE hNtdllModule = GetModuleHandle(L"ntdll.dll");
+	if (hNtdllModule)
+	{
+		RtlGetNtVersionNumbers = reinterpret_cast<fnRtlGetNtVersionNumbers>(GetProcAddress(hNtdllModule, "RtlGetNtVersionNumbers"));
+	}
+
 	if (RtlGetNtVersionNumbers)
 	{
 		DWORD major, minor;
@@ -266,7 +303,6 @@ void InitDarkMode()
 				_OpenNcThemeData = reinterpret_cast<fnOpenNcThemeData>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(49)));
 				_RefreshImmersiveColorPolicyState = reinterpret_cast<fnRefreshImmersiveColorPolicyState>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(104)));
 				_GetIsImmersiveColorUsingHighContrast = reinterpret_cast<fnGetIsImmersiveColorUsingHighContrast>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(106)));
-				_ShouldAppsUseDarkMode = reinterpret_cast<fnShouldAppsUseDarkMode>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(132)));
 				_AllowDarkModeForWindow = reinterpret_cast<fnAllowDarkModeForWindow>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(133)));
 
 				auto ord135 = GetProcAddress(hUxtheme, MAKEINTRESOURCEA(135));
@@ -278,11 +314,14 @@ void InitDarkMode()
 				_FlushMenuThemes = reinterpret_cast<fnFlushMenuThemes>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(136)));
 				_IsDarkModeAllowedForWindow = reinterpret_cast<fnIsDarkModeAllowedForWindow>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(137)));
 
-				_SetWindowCompositionAttribute = reinterpret_cast<fnSetWindowCompositionAttribute>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
+				HMODULE hUser32Module = GetModuleHandleW(L"user32.dll");
+				if (hUser32Module)
+				{
+					_SetWindowCompositionAttribute = reinterpret_cast<fnSetWindowCompositionAttribute>(GetProcAddress(hUser32Module, "SetWindowCompositionAttribute"));
+				}
 
 				if (_OpenNcThemeData &&
 					_RefreshImmersiveColorPolicyState &&
-					_ShouldAppsUseDarkMode &&
 					_AllowDarkModeForWindow &&
 					(_AllowDarkModeForApp || _SetPreferredAppMode) &&
 					_FlushMenuThemes &&
@@ -300,12 +339,505 @@ void SetDarkMode(bool useDark, bool fixDarkScrollbar)
 	if (g_darkModeSupported)
 	{
 		AllowDarkModeForApp(useDark);
-		//_RefreshImmersiveColorPolicyState();
 		FlushMenuThemes();
 		if (fixDarkScrollbar)
 		{
 			FixDarkScrollBar();
 		}
-		g_darkModeEnabled = ShouldAppsUseDarkMode() && !IsHighContrast();
+		g_darkModeEnabled = useDark && !IsHighContrast();
 	}
+}
+
+class ModuleHandle
+{
+public:
+	ModuleHandle() = delete;
+
+	explicit ModuleHandle(const wchar_t* moduleName) noexcept
+		: m_hModule(::GetModuleHandleW(moduleName))
+		, m_shared(m_hModule != nullptr)
+	{
+		if (!m_shared)
+		{
+			m_hModule = ::LoadLibraryExW(moduleName, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		}
+	}
+
+	ModuleHandle(const ModuleHandle&) = delete;
+	ModuleHandle& operator=(const ModuleHandle&) = delete;
+
+	ModuleHandle(ModuleHandle&&) = delete;
+	ModuleHandle& operator=(ModuleHandle&&) = delete;
+
+	~ModuleHandle()
+	{
+		if (m_hModule != nullptr && !m_shared)
+		{
+			::FreeLibrary(m_hModule);
+			m_hModule = nullptr;
+		}
+	}
+
+	[[nodiscard]] HMODULE get() const noexcept
+	{
+		return m_hModule;
+	}
+
+	[[nodiscard]] bool isLoaded() const noexcept
+	{
+		return m_hModule != nullptr;
+	}
+
+private:
+	HMODULE m_hModule = nullptr;
+	bool m_shared = false;
+};
+
+using fnFindThunkInModule = auto (*)(void* moduleBase, const char* dllName, const char* funcName)->PIMAGE_THUNK_DATA;
+
+template <typename P>
+static auto ReplaceFunction(IMAGE_THUNK_DATA* addr, const P& newFunction) noexcept -> P
+{
+	DWORD oldProtect = 0;
+	if (::VirtualProtect(addr, sizeof(IMAGE_THUNK_DATA), PAGE_READWRITE, &oldProtect) == FALSE)
+	{
+		return nullptr;
+	}
+
+	const ULONGLONG oldFunction = addr->u1.Function;
+	addr->u1.Function = reinterpret_cast<ULONGLONG>(newFunction);
+	::VirtualProtect(addr, sizeof(IMAGE_THUNK_DATA), oldProtect, &oldProtect);
+	return reinterpret_cast<P>(oldFunction);
+}
+
+template <typename T>
+struct HookData
+{
+	T m_trueFn = nullptr;
+	size_t m_ref = 0;
+	const char* m_fromDll = nullptr;
+	const wchar_t* m_hookedDll = nullptr;
+
+	const char* m_fnName = nullptr;
+	fnFindThunkInModule m_findFn = nullptr;
+
+	std::uint16_t m_ord = 0;
+
+	void init(const char* fromDll, const char* funcName, const fnFindThunkInModule& findFn) noexcept
+	{
+		if (m_fromDll == nullptr)
+		{
+			m_fromDll = fromDll;
+			m_fnName = funcName;
+			m_findFn = findFn;
+
+			m_ord = 0;
+		}
+	}
+
+	void init(const char* fromDll, std::uint16_t ord) noexcept
+	{
+		if (m_fromDll == nullptr)
+		{
+			m_fromDll = fromDll;
+			m_ord = ord;
+
+			m_fnName = nullptr;
+			m_findFn = nullptr;
+		}
+	}
+
+	[[nodiscard]] IMAGE_THUNK_DATA* findAddr(HMODULE hMod) const noexcept
+	{
+		if (m_fnName != nullptr
+			&& m_findFn != nullptr
+			&& m_ord == 0)
+		{
+			return m_findFn(hMod, m_fromDll, m_fnName);
+		}
+
+		if (m_ord != 0)
+		{
+			return FindDelayLoadThunkInModule(hMod, m_fromDll, m_ord);
+		}
+
+		return nullptr;
+	}
+};
+
+template <typename T, typename... InitArgs>
+static auto HookFunction(HookData<T>& hookData, const wchar_t* hookedDll, T newFn, const char* fromDll, InitArgs&&... args) noexcept -> bool
+{
+	hookData.m_hookedDll = hookedDll;
+	const ModuleHandle hookedMod(hookData.m_hookedDll);
+	if (!hookedMod.isLoaded())
+	{
+		return false;
+	}
+
+	if (hookData.m_trueFn == nullptr && hookData.m_ref == 0)
+	{
+		hookData.init(fromDll, std::forward<InitArgs>(args)...);
+
+		auto* addr = hookData.findAddr(hookedMod.get());
+		if (addr != nullptr)
+		{
+			hookData.m_trueFn = ReplaceFunction<T>(addr, newFn);
+		}
+	}
+
+	if (hookData.m_trueFn != nullptr)
+	{
+		++hookData.m_ref;
+		return true;
+	}
+	return false;
+}
+
+template <typename T>
+static size_t UnhookFunction(HookData<T>& hookData) noexcept
+{
+	const ModuleHandle hookedMod(hookData.m_hookedDll);
+	if (!hookedMod.isLoaded())
+	{
+		return 0;
+	}
+
+	if (hookData.m_ref > 0)
+	{
+		--hookData.m_ref;
+
+		if (hookData.m_trueFn != nullptr && hookData.m_ref == 0)
+		{
+			auto* addr = hookData.findAddr(hookedMod.get());
+			if (addr != nullptr)
+			{
+				ReplaceFunction<T>(addr, hookData.m_trueFn);
+				hookData.m_trueFn = nullptr;
+			}
+		}
+	}
+	return hookData.m_ref;
+}
+
+static HookData<decltype(&::GetThemeColor)> g_hookDataGetThemeColor{};
+static HookData<decltype(&::DrawThemeBackgroundEx)> g_hookDataDrawThemeBackgroundEx{};
+
+static constexpr COLORREF kMainInstructionTextClr = RGB(153, 235, 255);
+static constexpr COLORREF kOtherTextClr = RGB(255, 255, 255);
+static COLORREF g_mainInstructionTextClr = kMainInstructionTextClr;
+static COLORREF g_otherTextClr = kOtherTextClr;
+
+static HTHEME g_hDarkTheme = nullptr;
+
+static HRESULT WINAPI MyGetThemeColor(
+	HTHEME hTheme,
+	int iPartId,
+	int iStateId,
+	int iPropId,
+	COLORREF* pColor
+) noexcept
+{
+	const HRESULT retVal = g_hookDataGetThemeColor.m_trueFn(hTheme, iPartId, iStateId, iPropId, pColor);
+	if (!g_darkModeEnabled || pColor == nullptr)
+	{
+		return retVal;
+	}
+
+	if (iPropId == TMT_TEXTCOLOR)
+	{
+		switch (iPartId)
+		{
+			case TDLG_MAININSTRUCTIONPANE:
+			{
+				*pColor = g_mainInstructionTextClr;
+				break;
+			}
+
+			case TDLG_CONTENTPANE:
+			case TDLG_EXPANDOTEXT:
+			case TDLG_VERIFICATIONTEXT:
+			case TDLG_FOOTNOTEPANE:
+			case TDLG_EXPANDEDFOOTERAREA:
+			{
+				if (g_hDarkTheme != nullptr)
+				{
+					g_hookDataGetThemeColor.m_trueFn(g_hDarkTheme, iPartId, iStateId, iPropId, pColor);
+				}
+				else
+				{
+					*pColor = g_otherTextClr;
+				}
+				break;
+			}
+
+			default:
+			{
+				break;
+			}
+		}
+	}
+	return retVal;
+}
+
+static constexpr std::uint16_t kDrawThemeBackgroundExOrdinal = 47;
+
+static constexpr COLORREF kMainPaneBgClr = RGB(44, 44, 44);
+static constexpr COLORREF kFooterBgClr = RGB(32, 32, 32);
+
+static HBRUSH g_hBrushBg = nullptr;
+static HBRUSH g_hBrushBgFooter = nullptr;
+
+static HRESULT WINAPI MyDrawThemeBackgroundEx(
+	HTHEME hTheme,
+	HDC hdc,
+	int iPartId,
+	int iStateId,
+	LPCRECT pRect,
+	const DTBGOPTS* pOptions
+) noexcept
+{
+	if (!g_darkModeEnabled || pOptions == nullptr)
+	{
+		return g_hookDataDrawThemeBackgroundEx.m_trueFn(hTheme, hdc, iPartId, iStateId, pRect, pOptions);
+	}
+
+	switch (iPartId)
+	{
+		case TDLG_PRIMARYPANEL:
+		{
+			::FillRect(hdc, pRect, g_hBrushBg);
+			break;
+		}
+
+		case TDLG_SECONDARYPANEL:
+		case TDLG_FOOTNOTEPANE:
+		{
+			::FillRect(hdc, &pOptions->rcClip, g_hBrushBgFooter);
+			break;
+		}
+
+		default:
+		{
+			return g_hookDataDrawThemeBackgroundEx.m_trueFn(hTheme, hdc, iPartId, iStateId, pRect, pOptions);
+		}
+	}
+	return S_OK;
+}
+
+bool HookThemeColor() noexcept
+{
+	COLORREF clrMain = kMainPaneBgClr;
+	COLORREF clrFooter = kFooterBgClr;
+
+	if (IsWindows11() && g_hDarkTheme == nullptr)
+	{
+		g_hDarkTheme = ::OpenThemeData(nullptr, L"DarkMode_Explorer::TaskDialog");
+		if (g_hDarkTheme != nullptr)
+		{
+			if (FAILED(::GetThemeColor(g_hDarkTheme, TDLG_PRIMARYPANEL, 0, TMT_FILLCOLOR, &clrMain)))
+			{
+				clrMain = kMainPaneBgClr;
+			}
+
+			if (FAILED(::GetThemeColor(g_hDarkTheme, TDLG_FOOTNOTEPANE, 0, TMT_FILLCOLOR, &clrFooter)))
+			{
+				clrFooter = kFooterBgClr;
+			}
+
+			if (FAILED(::GetThemeColor(g_hDarkTheme, TDLG_PRIMARYPANEL, 0, TMT_TEXTCOLOR, &g_otherTextClr)))
+			{
+				g_otherTextClr = kOtherTextClr;
+			}
+
+			if (FAILED(::GetThemeColor(g_hDarkTheme, TDLG_MAININSTRUCTIONPANE, 0, TMT_TEXTCOLOR, &g_mainInstructionTextClr)))
+			{
+				g_mainInstructionTextClr = kMainInstructionTextClr;
+			}
+		}
+	}
+
+	if (g_hBrushBg == nullptr)
+	{
+		g_hBrushBg = ::CreateSolidBrush(clrMain);
+	}
+
+	if (g_hBrushBgFooter == nullptr)
+	{
+		g_hBrushBgFooter = ::CreateSolidBrush(clrFooter);
+	}
+
+	return
+		HookFunction<decltype(&::GetThemeColor)>(
+			g_hookDataGetThemeColor,
+			L"comctl32.dll",
+			MyGetThemeColor,
+			"uxtheme.dll",
+			static_cast<const char*>("GetThemeColor"),
+			static_cast<fnFindThunkInModule>(FindDelayLoadThunkInModule))
+		&& HookFunction<decltype(&::DrawThemeBackgroundEx)>(
+			g_hookDataDrawThemeBackgroundEx,
+			L"comctl32.dll",
+			MyDrawThemeBackgroundEx,
+			"uxtheme.dll",
+			kDrawThemeBackgroundExOrdinal);
+}
+
+
+void UnhookThemeColor() noexcept
+{
+	UnhookFunction<decltype(&::GetThemeColor)>(g_hookDataGetThemeColor);
+	UnhookFunction<decltype(&::DrawThemeBackgroundEx)>(g_hookDataDrawThemeBackgroundEx);
+	if (g_hDarkTheme != nullptr && g_hookDataGetThemeColor.m_ref == 0)
+	{
+		::CloseThemeData(g_hDarkTheme);
+		g_hDarkTheme = nullptr;
+	}
+
+	if (g_hBrushBg != nullptr)
+	{
+		::DeleteObject(g_hBrushBg);
+		g_hBrushBg = nullptr;
+	}
+
+	if (g_hBrushBgFooter != nullptr)
+	{
+		::DeleteObject(g_hBrushBgFooter);
+		g_hBrushBgFooter = nullptr;
+	}
+}
+
+extern "C"
+{
+	static LPCWSTR WINAPI DummyMB_GetString([[maybe_unused]] UINT wBtn) noexcept
+	{
+		return nullptr;
+	}
+}
+static decltype(&DummyMB_GetString) pfMB_GetString = DummyMB_GetString;
+
+void InitMB_GetString() noexcept
+{
+	static bool isInit = false;
+	if (isInit)
+	{
+		return;
+	}
+
+	if (HMODULE hUser32 = ::GetModuleHandleW(L"user32.dll");
+		hUser32 != nullptr)
+	{
+		if (auto proc = ::GetProcAddress(hUser32, "MB_GetString");
+			proc != nullptr)
+		{
+			pfMB_GetString = reinterpret_cast<decltype(&DummyMB_GetString)>(proc);
+		}
+		isInit = true;
+	}
+}
+
+LPCWSTR MyMB_GetString(UINT wBtn) noexcept
+{
+	if (auto str = pfMB_GetString(wBtn - 1);
+		str != nullptr)
+	{
+		return str;
+	}
+
+	switch (wBtn)
+	{
+		case IDOK:
+		{
+			return L"OK";
+		}
+
+		case IDCANCEL:
+		{
+			return L"Cancel";
+		}
+
+		case IDABORT:
+		{
+			return L"&Abort";
+		}
+
+		case IDRETRY:
+		{
+			return L"&Retry";
+		}
+
+		case IDIGNORE:
+		{
+			return L"&Ignore";
+		}
+
+		case IDYES:
+		{
+			return L"&Yes";
+		}
+
+		case IDNO:
+		{
+			return L"&No";
+		}
+
+		case IDCLOSE:
+		{
+			return L"&Close";
+		}
+
+		case IDHELP:
+		{
+			return L"Help";
+		}
+
+		case IDTRYAGAIN:
+		{
+			return L"&Try Again";
+		}
+
+		case IDCONTINUE:
+		{
+			return L"&Continue";
+		}
+
+		default:
+		{
+			return nullptr;
+		}
+	}
+}
+
+static HookData<decltype(&::GetSysColorBrush)> g_hookDataClrGetSysColorBrush{};
+
+extern "C"
+{
+	static HBRUSH WINAPI MyClrGetSysColorBrush(int nIndex) noexcept
+	{
+		if (g_darkModeEnabled
+			&& nIndex == COLOR_BTNTEXT
+			&& NppDarkMode::getDarkerTextBrush() != nullptr)
+		{
+			return NppDarkMode::getDarkerTextBrush();
+		}
+
+		return g_hookDataClrGetSysColorBrush.m_trueFn(nIndex);
+	}
+}
+
+bool HookClrGetSysColorBrush() noexcept
+{
+	return
+		HookFunction<decltype(&::GetSysColorBrush)>(
+			g_hookDataClrGetSysColorBrush,
+			L"comdlg32.dll",
+			MyClrGetSysColorBrush,
+			"user32.dll",
+			static_cast<const char*>("GetSysColorBrush"),
+			FindIatThunkInModule);
+}
+
+size_t UnhookClrGetSysColorBrush() noexcept
+{
+	return UnhookFunction(g_hookDataClrGetSysColorBrush);
 }

@@ -16,8 +16,17 @@
 
 
 #pragma once
-#include "resource.h"
+
+#include <windows.h>
+
+#include <cwchar>
+#include <stdexcept>
+
 #include "ScintillaEditView.h"
+#include "StaticDialog.h"
+#include "Window.h"
+#include "dpiManagerV2.h"
+#include "resource.h"
 
 class GoToLineDlg : public StaticDialog
 {
@@ -29,43 +38,52 @@ public :
 		if (!ppEditView)
 			throw std::runtime_error("GoToLineDlg::init : ppEditView is null.");
 		_ppEditView = ppEditView;
-	};
-
-	virtual void create(int dialogID, bool isRTL = false, bool msgDestParent = true) {
-		StaticDialog::create(dialogID, isRTL, msgDestParent);
-	};
+	}
 
 	void doDialog(bool isRTL = false) {
 		if (!isCreated())
+		{
+			const auto dpiContext = DPIManagerV2::setThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 			create(IDD_GOLINE, isRTL);
+			DPIManagerV2::setThreadDpiAwarenessContext(dpiContext);
+		}
 		display();
-	};
+	}
 
-    virtual void display(bool toShow = true) const {
-        Window::display(toShow);
-        if (toShow)
-            ::SetFocus(::GetDlgItem(_hSelf, ID_GOLINE_EDIT));
-    };
+	void display(bool toShow = true) const override {
+		Window::display(toShow);
+		if (toShow)
+		{
+			updateLinesNumbers();
+			::SetFocus(::GetDlgItem(_hSelf, ID_GOLINE_EDIT));
+			::SendMessageW(_hSelf, DM_REPOSITION, 0, 0);
+		}
+		else
+		{
+			// clean Line Edit
+			::SetDlgItemText(_hSelf, ID_GOLINE_EDIT, L"");
+		}
+	}
+
+	void updateLinesNumbers() const;
 
 protected :
 	enum mode {go2line, go2offsset};
 	mode _mode = go2line;
-	virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+	intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private :
-    ScintillaEditView **_ppEditView = nullptr;
+	ScintillaEditView **_ppEditView = nullptr;
 
-    void updateLinesNumbers() const;
+	using Window::init;
 
-    void cleanLineEdit() const {
-        ::SetDlgItemText(_hSelf, ID_GOLINE_EDIT, TEXT(""));
-    };
-
-    int getLine() const {
-        BOOL isSuccessful;
-        int line = ::GetDlgItemInt(_hSelf, ID_GOLINE_EDIT, &isSuccessful, FALSE);
-        return (isSuccessful?line:-1);
-    };
-
+	long long getLine() const {
+		static constexpr int maxLen = 256;
+		wchar_t goLineEditStr[maxLen]{};
+		const UINT count = ::GetDlgItemTextW(_hSelf, ID_GOLINE_EDIT, goLineEditStr, maxLen);
+		if (count == 0)
+			return -1;
+		wchar_t* p_end = nullptr;
+		return std::wcstoll(goLineEditStr, &p_end, 10);
+	}
 };
-

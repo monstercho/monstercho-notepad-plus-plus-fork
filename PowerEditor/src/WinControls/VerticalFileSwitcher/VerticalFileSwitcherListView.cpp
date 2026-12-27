@@ -14,21 +14,33 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#include <shlwapi.h>
-#include <stdexcept>
+
 #include "VerticalFileSwitcherListView.h"
+
+#include <windows.h>
+
+#include <commctrl.h>
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include "Buffer.h"
+#include "Notepad_plus_msgs.h"
+#include "NppDarkMode.h"
+#include "Parameters.h"
+#include "TaskListDlg.h"
+#include "Window.h"
+#include "dpiManagerV2.h"
 #include "localization.h"
 
-#define FS_ROOTNODE					"DocSwitcher"
-#define FS_CLMNNAME					"ColumnName"
-#define FS_CLMNEXT					"ColumnExt"
+static constexpr int kViewsLimit = 2; // only 2 views max can have same buffer
 
-void VerticalFileSwitcherListView::init(HINSTANCE hInst, HWND parent, HIMAGELIST hImaLst)
+void VerticalFileSwitcherListView::init(HINSTANCE hInst, HWND hParent, UINT_PTR listViewID, HIMAGELIST hImaLst)
 {
-	Window::init(hInst, parent);
-	_hImaLst = hImaLst;
-	INITCOMMONCONTROLSEX icex;
+	Window::init(hInst, hParent);
+	INITCOMMONCONTROLSEX icex{};
 
 	// Ensure that the common control DLL is loaded. 
 	icex.dwSize = sizeof(INITCOMMONCONTROLSEX);
@@ -36,18 +48,17 @@ void VerticalFileSwitcherListView::init(HINSTANCE hInst, HWND parent, HIMAGELIST
 	InitCommonControlsEx(&icex);
 
 	// Create the list-view window in report view with label editing enabled.
-	int listViewStyles = LVS_REPORT /*| LVS_SINGLESEL*/ | LVS_AUTOARRANGE\
-						| LVS_SHAREIMAGELISTS | LVS_SHOWSELALWAYS;
+	static constexpr DWORD listViewStyles = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS;
 
-	_hSelf = ::CreateWindow(WC_LISTVIEW,
-                                TEXT(""),
+	_hSelf = ::CreateWindowExW(0, WC_LISTVIEW,
+                                L"",
                                 WS_CHILD | WS_BORDER | listViewStyles,
                                 0,
                                 0,
                                 0,
                                 0,
                                 _hParent,
-                                nullptr,
+                                listViewID == 0 ? nullptr : reinterpret_cast<HMENU>(listViewID),
                                 hInst,
                                 nullptr);
 	if (!_hSelf)
@@ -55,170 +66,157 @@ void VerticalFileSwitcherListView::init(HINSTANCE hInst, HWND parent, HIMAGELIST
 		throw std::runtime_error("VerticalFileSwitcherListView::init : CreateWindowEx() function return null");
 	}
 
-	NppDarkMode::setDarkListView(_hSelf);
-	NppDarkMode::setDarkTooltips(_hSelf, NppDarkMode::ToolTipsType::listview);
-
-	::SetWindowLongPtr(_hSelf, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-	_defaultProc = reinterpret_cast<WNDPROC>(::SetWindowLongPtr(_hSelf, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(staticProc)));
+	NppDarkMode::subclassListViewControl(_hSelf);
 
 	ListView_SetExtendedListViewStyle(_hSelf, LVS_EX_FULLROWSELECT | LVS_EX_BORDERSELECT | LVS_EX_INFOTIP | LVS_EX_DOUBLEBUFFER);
-	ListView_SetItemCountEx(_hSelf, 50, LVSICF_NOSCROLL);
-	ListView_SetImageList(_hSelf, _hImaLst, LVSIL_SMALL);
+	setImageList(hImaLst);
+
+	LVGROUP group{};
+	constexpr size_t headerLen = 1;
+	wchar_t header[headerLen] = L"";
+	group.cbSize = sizeof(LVGROUP);
+	group.mask = LVGF_HEADER | LVGF_GROUPID | LVGF_STATE;
+	group.pszHeader = header;
+	group.cchHeader = headerLen;
+	group.iGroupId = MAIN_VIEW;
+	group.state = LVGS_COLLAPSIBLE;
+	ListView_InsertGroup(_hSelf, -1, &group);
+
+	group.iGroupId = SUB_VIEW;
+	ListView_InsertGroup(_hSelf, -1, &group);
+
+	setDarkTheme();
 }
 
 void VerticalFileSwitcherListView::destroy()
 {
-	LVITEM item;
-	item.mask = LVIF_PARAM;
-	int nbItem = ListView_GetItemCount(_hSelf);
-	for (int i = 0 ; i < nbItem ; ++i)
-	{
-		item.iItem = i;
-		ListView_GetItem(_hSelf, &item);
-		TaskLstFnStatus *tlfs = (TaskLstFnStatus *)item.lParam;
-		delete tlfs;
-	}
 	::DestroyWindow(_hSelf);
-	_hSelf = NULL;
+	_hSelf = nullptr;
+	_items.clear();
 } 
 
-LRESULT VerticalFileSwitcherListView::runProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam)
+void VerticalFileSwitcherListView::reSizeToWH(int width, int height)
 {
-	switch (Message)
-	{
-		case WM_NOTIFY:
-		{
-			switch (reinterpret_cast<LPNMHDR>(lParam)->code)
-			{
-				case NM_CUSTOMDRAW:
-				{
-					LPNMCUSTOMDRAW nmcd = reinterpret_cast<LPNMCUSTOMDRAW>(lParam);
-					switch (nmcd->dwDrawStage)
-					{
-						case CDDS_PREPAINT:
-						{
-							return CDRF_NOTIFYITEMDRAW;
-						}
-
-						case CDDS_ITEMPREPAINT:
-						{
-							bool isDarkModeSupported = NppDarkMode::isEnabled() && NppDarkMode::isExperimentalSupported();
-							SetTextColor(nmcd->hdc, isDarkModeSupported ? NppDarkMode::getDarkerTextColor() : GetSysColor(COLOR_BTNTEXT));
-							return CDRF_DODEFAULT;
-						}
-						break;
-					}
-				}
-				break;
-			}
-		}
-		break;
-	}
-	return ::CallWindowProc(_defaultProc, hwnd, Message, wParam, lParam);
+	::SetWindowPos(_hSelf, nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE); // SWP_NOMOVE must not be used due to RTL
+	resizeColumns(width);
 }
 
 void VerticalFileSwitcherListView::initList()
 {
-	HWND colHeader = reinterpret_cast<HWND>(SendMessage(_hSelf, LVM_GETHEADER, 0, 0));
-	int columnCount = static_cast<int32_t>(SendMessage(colHeader, HDM_GETITEMCOUNT, 0, 0));
-	
 	NppParameters& nppParams = NppParameters::getInstance();
 	NativeLangSpeaker *pNativeSpeaker = nppParams.getNativeLangSpeaker();
-	
-	bool isExtColumn = !nppParams.getNppGUI()._fileSwitcherWithoutExtColumn;
-	
-	// check if columns need to be added
-	if (columnCount <= 1)
-	{
-		RECT rc;
-		::GetClientRect(_hParent, &rc);
-		int totalWidth = rc.right - rc.left;
-		const int extColWidth =80;
 
-		if (columnCount == 0)
-		{
-			generic_string nameStr = pNativeSpeaker->getAttrNameStr(TEXT("Name"), FS_ROOTNODE, FS_CLMNNAME);
-			insertColumn(nameStr.c_str(), (isExtColumn ? totalWidth - extColWidth : totalWidth), 1);
-		}
-		
-		if (isExtColumn)
-		{
-			// resize "Name" column when "exts" won't fit
-			LVCOLUMN lvc;
-			lvc.mask = LVCF_WIDTH;
-			SendMessage(_hSelf, LVM_GETCOLUMN, 0, reinterpret_cast<LPARAM>(&lvc));
-			
-			if (lvc.cx + extColWidth > totalWidth)
-			{
-				lvc.cx = totalWidth - extColWidth;
-				SendMessage(_hSelf, LVM_SETCOLUMN, 0, reinterpret_cast<LPARAM>(&lvc));
-			}
-			
-			generic_string extStr = pNativeSpeaker->getAttrNameStr(TEXT("Ext."), FS_ROOTNODE, FS_CLMNEXT);
-			insertColumn(extStr.c_str(), extColWidth, 2);
-		}
-	}
-	
-	// "exts" was disabled
-	if (columnCount >= 2 && !isExtColumn)
+	const bool isListViewGroups = !nppParams.getNppGUI()._fileSwitcherDisableListViewGroups;
+	ListView_EnableGroupView(_hSelf, isListViewGroups ? TRUE : FALSE);
+
+	bool isExtColumn = !nppParams.getNppGUI()._fileSwitcherWithoutExtColumn;
+	bool isPathColumn = !nppParams.getNppGUI()._fileSwitcherWithoutPathColumn;
+
+	const UINT dpi = DPIManagerV2::getDpiForWindow(_hParent);
+	const int extWidthDyn = DPIManagerV2::scale(nppParams.getNppGUI()._fileSwitcherExtWidth, dpi);
+	const int pathWidthDyn = DPIManagerV2::scale(nppParams.getNppGUI()._fileSwitcherPathWidth, dpi);
+
+	RECT rc{};
+	::GetClientRect(_hParent, &rc);
+	int nameWidth = rc.right - rc.left;
+	int colIndex = 0;
+	if (isExtColumn)
+		nameWidth -= extWidthDyn;
+	if (isPathColumn)
+		nameWidth -= pathWidthDyn;
+
+	//add columns
+	std::wstring nameStr = pNativeSpeaker->getAttrNameStr(L"Name", FS_ROOTNODE, FS_CLMNNAME);
+	insertColumn(nameStr.c_str(), nameWidth, colIndex);
+	if (isExtColumn)
 	{
-		ListView_DeleteColumn(_hSelf, 1);
+		std::wstring extStr = pNativeSpeaker->getAttrNameStr(L"Ext.", FS_ROOTNODE, FS_CLMNEXT);
+		insertColumn(extStr.c_str(), extWidthDyn, ++colIndex); //2nd column
 	}
-	
+	if (isPathColumn)
+	{
+		std::wstring pathStr = pNativeSpeaker->getAttrNameStr(L"Path", FS_ROOTNODE, FS_CLMNPATH);
+		insertColumn(pathStr.c_str(), pathWidthDyn, ++colIndex); //2nd column if .ext is off
+	}
+
 	TaskListInfo taskListInfo;
 	static HWND nppHwnd = ::GetParent(_hParent);
 	::SendMessage(nppHwnd, WM_GETTASKLISTINFO, reinterpret_cast<WPARAM>(&taskListInfo), TRUE);
 
-	for (size_t i = 0, len = taskListInfo._tlfsLst.size(); i < len ; ++i)
+	const size_t len = taskListInfo._openedDocInfoList.size();
+	_items.reserve(len);
+	ListView_SetItemCount(_hSelf, len);
+
+	for (size_t i = 0; i < len; ++i)
 	{
-		TaskLstFnStatus & fileNameStatus = taskListInfo._tlfsLst[i];
+		_items.emplace_back(taskListInfo._openedDocInfoList[i]);
+		const auto& vfsItem = _items.back();
 
-		TaskLstFnStatus *tl = new TaskLstFnStatus(fileNameStatus._iView, fileNameStatus._docIndex, fileNameStatus._fn, fileNameStatus._status, (void *)fileNameStatus._bufID);
+		std::wstring fn = vfsItem.getFn(!isExtColumn);
+		std::wstring ext = vfsItem.getExt();
+		std::wstring dir = vfsItem.getDir();
 
-		TCHAR fn[MAX_PATH];
-		wcscpy_s(fn, ::PathFindFileName(fileNameStatus._fn.c_str()));
+		LVITEM item{};
+		item.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM | LVIF_GROUPID;
 
-		if (isExtColumn)
-		{
-			::PathRemoveExtension(fn);
-		}
-		LVITEM item;
-		item.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
-		
-		item.pszText = fn;
-		item.iItem = static_cast<int32_t>(i);
+		item.pszText = fn.data();
+		item.iItem = static_cast<int>(i);
 		item.iSubItem = 0;
-		item.iImage = fileNameStatus._status;
-		item.lParam = reinterpret_cast<LPARAM>(tl);
+		item.iImage = vfsItem._odi->_status;
+		item.iGroupId = vfsItem._odi->_iView;
+		item.lParam = static_cast<LPARAM>(i);
+
 		ListView_InsertItem(_hSelf, &item);
+
+		int colIndex2 = 0;
 		if (isExtColumn)
 		{
-			ListView_SetItemText(_hSelf, i, 1, ::PathFindExtension(fileNameStatus._fn.c_str()));
+			ListView_SetItemText(_hSelf, i, ++colIndex2, ext.data());
+		}
+		if (isPathColumn)
+		{
+			ListView_SetItemText(_hSelf, i, ++colIndex2, dir.data());
 		}
 	}
-	ListView_SetItemState(_hSelf, taskListInfo._currentIndex, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+	_currentIndex = taskListInfo._currentIndex;
+	selectCurrentItem();
+	ensureVisibleCurrentItem();	// without this call the current item may become invisible after adding/removing columns
 }
 
 void VerticalFileSwitcherListView::reload()
 {
+	// Suppress redraws for performance. We target _hParent to prevent scroll bar flickering.
+	::SendMessage(_hSelf, WM_SETREDRAW, false, 0);
+	::SendMessage(_hParent, WM_SETREDRAW, false, 0);
 	removeAll();
 	initList();
+
+	RECT rc{};
+	::GetClientRect(_hParent, &rc);
+	resizeColumns(rc.right - rc.left);
+	::SendMessage(_hParent, WM_SETREDRAW, true, 0);
+	::SendMessage(_hSelf, WM_SETREDRAW, true, 0);
+
+	redrawItems();
+	ensureVisibleCurrentItem();
+}
+
+void VerticalFileSwitcherListView::redrawItems()
+{
+	int nbItem = ListView_GetItemCount(_hSelf);
+	ListView_RedrawItems(_hSelf, 0, nbItem - 1);
 }
 
 BufferID VerticalFileSwitcherListView::getBufferInfoFromIndex(int index, int & view) const
 {
-	int nbItem = ListView_GetItemCount(_hSelf);
-	if (index < 0 || index >= nbItem)
+	const size_t nbItem = _items.size();
+	if (index < 0 || index >= static_cast<int>(nbItem))
 		return BUFFER_INVALID;
 
-	LVITEM item;
-	item.mask = LVIF_PARAM;
-	item.iItem = index;
-	ListView_GetItem(_hSelf, &item);
-	TaskLstFnStatus *tlfs = (TaskLstFnStatus *)item.lParam;
+	const auto& odi = _items[index]._odi;
 
-	view = tlfs->_iView;
-	return static_cast<BufferID>(tlfs->_bufID);
+	view = odi->_iView;
+	return static_cast<BufferID>(odi->_bufID);
 }
 
 int VerticalFileSwitcherListView::newItem(BufferID bufferID, int iView)
@@ -233,55 +231,105 @@ int VerticalFileSwitcherListView::newItem(BufferID bufferID, int iView)
 
 void VerticalFileSwitcherListView::setItemIconStatus(BufferID bufferID)
 {
-	Buffer *buf = static_cast<Buffer *>(bufferID);
-	
-	TCHAR fn[MAX_PATH];
-	wcscpy_s(fn, ::PathFindFileName(buf->getFileName()));
-	bool isExtColumn = !(NppParameters::getInstance()).getNppGUI()._fileSwitcherWithoutExtColumn;
-	if (isExtColumn)
-	{
-		::PathRemoveExtension(fn);
-	}
-	LVITEM item;
-	item.pszText = fn;
-	item.iSubItem = 0;
-	item.iImage = buf->isMonitoringOn()?3:(buf->isReadOnly()?2:(buf->isDirty()?1:0));
+	Buffer *buf = bufferID;
 
-	int nbItem = ListView_GetItemCount(_hSelf);
+	const std::wstring fullPath = buf->getFullPathName();
 
-	for (int i = 0 ; i < nbItem ; ++i)
+	const bool isExtColumn = !NppParameters::getInstance().getNppGUI()._fileSwitcherWithoutExtColumn;
+	const bool isPathColumn = !NppParameters::getInstance().getNppGUI()._fileSwitcherWithoutPathColumn;
+
+	std::wstring fn;
+	std::wstring ext;
+	std::wstring dir;
+
+	int limit = kViewsLimit;
+
+	LVITEM item{};
+	const int nbItem = ListView_GetItemCount(_hSelf);
+	for (int i = 0; i < nbItem; ++i)
 	{
 		item.mask = LVIF_PARAM;
 		item.iItem = i;
 		ListView_GetItem(_hSelf, &item);
-		TaskLstFnStatus *tlfs = (TaskLstFnStatus *)(item.lParam);
-		if (tlfs->_bufID == bufferID)
-		{
-			tlfs->_fn = buf->getFullPathName();
-			item.mask = LVIF_TEXT | LVIF_IMAGE;
-			ListView_SetItem(_hSelf, &item);
 
+		auto& vfsItem = _items.at(static_cast<size_t>(item.lParam));
+		if (vfsItem._odi->_bufID != bufferID)
+		{
+			continue;
+		}
+
+		item.mask = LVIF_IMAGE;
+		item.iSubItem = 0;
+		item.iImage = buf->getIconStatusIdx();
+
+		if (vfsItem._odi->_fullPathName != fullPath)
+		{
+			vfsItem._odi->_fullPathName = fullPath;
+			vfsItem._path = fullPath;
+
+			fn = vfsItem.getFn(!isExtColumn);
+			item.mask |= LVIF_TEXT;
+			item.pszText = fn.data();
+
+			int colIndex = 0;
 			if (isExtColumn)
 			{
-				ListView_SetItemText(_hSelf, i, 1, (LPTSTR)::PathFindExtension(buf->getFileName()));
+				ext = vfsItem.getExt();
+				ListView_SetItemText(_hSelf, i, ++colIndex, ext.data());
 			}
+
+			if (isPathColumn)
+			{
+				dir = vfsItem.getDir();
+				ListView_SetItemText(_hSelf, i, ++colIndex, dir.data());
+			}
+		}
+
+		ListView_SetItem(_hSelf, &item);
+
+		if (--limit <= 0)
+		{
+			break;
 		}
 	}
 }
 
-generic_string VerticalFileSwitcherListView::getFullFilePath(size_t i) const
+void VerticalFileSwitcherListView::setItemColor(BufferID bufferID)
 {
-	size_t nbItem = ListView_GetItemCount(_hSelf);
-	if (i > nbItem)
-		return TEXT("");
+	Buffer* buf = bufferID;
 
-	LVITEM item;
-	item.mask = LVIF_PARAM;
-	item.iItem = static_cast<int32_t>(i);
-	ListView_GetItem(_hSelf, &item);
-	TaskLstFnStatus *tlfs = (TaskLstFnStatus *)item.lParam;
+	int limit = kViewsLimit;
 
-	return tlfs->_fn;
+	LVITEM item{};
+	const int nbItem = ListView_GetItemCount(_hSelf);
+	for (int i = 0; i < nbItem; ++i)
+	{
+		item.mask = LVIF_PARAM;
+		item.iItem = i;
+		ListView_GetItem(_hSelf, &item);
+		auto& odi = _items.at(static_cast<size_t>(item.lParam))._odi;
+		if (odi->_bufID != bufferID)
+		{
+			continue;
+		}
+
+		odi->_docColor = buf->getDocColorId();
+		ListView_RedrawItems(_hSelf, i, i);
+
+		if (--limit <= 0)
+		{
+			break;
+		}
+	}
+}
+
+std::wstring VerticalFileSwitcherListView::getFullFilePath(size_t i) const
+{
+	const size_t nbItem = _items.size();
+	if (i >= nbItem)
+		return L"";
+
+	return getOpenedDocInfo(i)->_fullPathName;
 }
 
 int VerticalFileSwitcherListView::closeItem(BufferID bufferID, int iView)
@@ -294,135 +342,183 @@ int VerticalFileSwitcherListView::closeItem(BufferID bufferID, int iView)
 
 void VerticalFileSwitcherListView::activateItem(BufferID bufferID, int iView)
 {
+	// Suppress redraws while we're resetting states
+	::SendMessage(_hSelf, WM_SETREDRAW, false, 0);
+
 	// Clean all selection
 	int nbItem = ListView_GetItemCount(_hSelf);
 	for (int i = 0; i < nbItem; ++i)
 		ListView_SetItemState(_hSelf, i, 0, LVIS_FOCUSED|LVIS_SELECTED);
 
-	int i = newItem(bufferID, iView);
-	ListView_SetItemState(_hSelf, i, LVIS_FOCUSED|LVIS_SELECTED, LVIS_FOCUSED|LVIS_SELECTED);
+	_currentIndex = newItem(bufferID, iView);
+	selectCurrentItem();
+	// Have to enable redraw to be able to move selection to the current item
+	::SendMessage(_hSelf, WM_SETREDRAW, true, 0);
+
+	redrawItems();
+	ensureVisibleCurrentItem();
 }
 
 int VerticalFileSwitcherListView::add(BufferID bufferID, int iView)
 {
-	int index = ListView_GetItemCount(_hSelf);
-	Buffer *buf = static_cast<Buffer *>(bufferID);
-	const TCHAR *fileName = buf->getFileName();
+	_currentIndex = ListView_GetItemCount(_hSelf);
+	Buffer *buf = bufferID;
+	const NppGUI& nppGUI = NppParameters::getInstance().getNppGUI();
 
-	TaskLstFnStatus *tl = new TaskLstFnStatus(iView, 0, buf->getFullPathName(), 0, (void *)bufferID);
+	_items.emplace_back(iView, 0, buf->getFullPathName(), 0, bufferID, -1);
+	const auto& vfsItem = _items.back();
 
-	TCHAR fn[MAX_PATH];
-	wcscpy_s(fn, ::PathFindFileName(fileName));
-	bool isExtColumn = !(NppParameters::getInstance()).getNppGUI()._fileSwitcherWithoutExtColumn;
-	if (isExtColumn)
-	{
-		::PathRemoveExtension(fn);
-	}
-	LVITEM item;
-	item.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
-	
-	item.pszText = fn;
-	item.iItem = index;
+	ListView_SetItemCount(_hSelf, _items.size());
+
+	const bool isExtColumn = !nppGUI._fileSwitcherWithoutExtColumn;
+	const bool isPathColumn = !nppGUI._fileSwitcherWithoutPathColumn;
+
+	std::wstring fn = vfsItem.getFn(!isExtColumn);
+	std::wstring ext = vfsItem.getExt();
+	std::wstring dir = vfsItem.getDir();
+
+	LVITEM item{};
+	item.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM | LVIF_GROUPID;
+
+	item.pszText = fn.data();
+	item.iItem = _currentIndex;
 	item.iSubItem = 0;
-	item.iImage = buf->isMonitoringOn()?3:(buf->isReadOnly()?2:(buf->isDirty()?1:0));
-	item.lParam = reinterpret_cast<LPARAM>(tl);
+	item.iImage = buf->getIconStatusIdx();
+	item.iGroupId = iView;
+	item.lParam = static_cast<LPARAM>(_currentIndex);
+
 	ListView_InsertItem(_hSelf, &item);
 
+	int colIndex = 0;
 	if (isExtColumn)
 	{
-		ListView_SetItemText(_hSelf, index, 1, ::PathFindExtension(fileName));
+		ListView_SetItemText(_hSelf, _currentIndex, ++colIndex, ext.data());
 	}
-	ListView_SetItemState(_hSelf, index, LVIS_FOCUSED|LVIS_SELECTED, LVIS_FOCUSED|LVIS_SELECTED);
-	
-	return index;
-}
+	if (isPathColumn)
+	{
+		ListView_SetItemText(_hSelf, _currentIndex, ++colIndex, dir.data());
+	}
 
+	selectCurrentItem();
+
+	return _currentIndex;
+}
 
 void VerticalFileSwitcherListView::remove(int index)
 {
-	LVITEM item;
+	LVITEM item{};
 	item.mask = LVIF_PARAM;
 	item.iItem = index;
 	ListView_GetItem(_hSelf, &item);
-	TaskLstFnStatus *tlfs = (TaskLstFnStatus *)item.lParam;
-	delete tlfs;
+
+	const size_t vfsItemIdx = static_cast<size_t>(item.lParam);
+
 	ListView_DeleteItem(_hSelf, index);
+	_items.erase(_items.begin() + vfsItemIdx);
+	ListView_SetItemCount(_hSelf, _items.size());
+
+	const int nbItem = ListView_GetItemCount(_hSelf);
+
+	for (int i = 0; i < nbItem; ++i)
+	{
+		item.iItem = i;
+		ListView_GetItem(_hSelf, &item);
+
+		if (item.lParam > static_cast<LPARAM>(vfsItemIdx))
+		{
+			--item.lParam;
+			ListView_SetItem(_hSelf, &item);
+		}
+	}
 }
 
 void VerticalFileSwitcherListView::removeAll()
 {
-	int nbItem = ListView_GetItemCount(_hSelf);
-	
-	for (int i = nbItem - 1; i >= 0 ; --i)
+	ListView_DeleteAllItems(_hSelf);
+	_items.clear();
+
+	HWND colHeader = reinterpret_cast<HWND>(SendMessage(_hSelf, LVM_GETHEADER, 0, 0));
+	const auto columnCount = static_cast<int>(::SendMessage(colHeader, HDM_GETITEMCOUNT, 0, 0));
+
+	for (int i = 0; i < columnCount; ++i)
 	{
-		remove(i);
+		ListView_DeleteColumn(_hSelf, 0);
 	}
 }
 
 int VerticalFileSwitcherListView::find(BufferID bufferID, int iView) const
 {
-	LVITEM item;
-	bool found = false;
-	int nbItem = ListView_GetItemCount(_hSelf);
-	int i = 0;
-	for (; i < nbItem ; ++i)
+	LVITEM item{};
+	const int nbItem = ListView_GetItemCount(_hSelf);
+	for (int i = 0; i < nbItem; ++i)
 	{
 		item.mask = LVIF_PARAM;
 		item.iItem = i;
 		ListView_GetItem(_hSelf, &item);
-		TaskLstFnStatus *tlfs = (TaskLstFnStatus *)item.lParam;
-		if (tlfs->_bufID == bufferID && tlfs->_iView == iView)
+		if (auto& odi = _items.at(static_cast<size_t>(item.lParam))._odi;
+			odi->_bufID == bufferID && odi->_iView == iView)
 		{
-			found =  true;
-			break;
+			return i;
 		}
 	}
-	return (found?i:-1);	
+	return -1;
 }
 
-void VerticalFileSwitcherListView::insertColumn(const TCHAR *name, int width, int index)
+void VerticalFileSwitcherListView::insertColumn(const wchar_t *name, int width, int index)
 {
-	LVCOLUMN lvColumn;
+	LVCOLUMN lvColumn{};
  
 	lvColumn.mask = LVCF_TEXT | LVCF_WIDTH;
 	lvColumn.cx = width;
-	lvColumn.pszText = (TCHAR *)name;
-	ListView_InsertColumn(_hSelf, index, &lvColumn); // index is not 0 based but 1 based
+	lvColumn.pszText = const_cast<wchar_t*>(name);
+	ListView_InsertColumn(_hSelf, index, &lvColumn);
 }
 
 void VerticalFileSwitcherListView::resizeColumns(int totalWidth)
 {
 	NppParameters& nppParams = NppParameters::getInstance();
 	bool isExtColumn = !nppParams.getNppGUI()._fileSwitcherWithoutExtColumn;
+	bool isPathColumn = !nppParams.getNppGUI()._fileSwitcherWithoutPathColumn;
+
+	const UINT dpi = DPIManagerV2::getDpiForWindow(_hParent);
+	const int extWidthDyn = DPIManagerV2::scale(nppParams.getNppGUI()._fileSwitcherExtWidth, dpi);
+	const int pathWidthDyn = DPIManagerV2::scale(nppParams.getNppGUI()._fileSwitcherPathWidth, dpi);
+
+	int totalColWidthDynExceptName = 0;
+	int colIndex = 0;
+
 	if (isExtColumn)
 	{
-		ListView_SetColumnWidth(_hSelf, 0, totalWidth - 50);
-		ListView_SetColumnWidth(_hSelf, 1, 50);
+		totalColWidthDynExceptName += extWidthDyn;
+		ListView_SetColumnWidth(_hSelf, ++colIndex, extWidthDyn);
 	}
-	else
+	if (isPathColumn)
 	{
-		ListView_SetColumnWidth(_hSelf, 0, totalWidth);
+		totalColWidthDynExceptName += pathWidthDyn;
+		ListView_SetColumnWidth(_hSelf, ++colIndex, pathWidthDyn);
 	}
+
+	const auto style = ::GetWindowLongPtr(_hSelf, GWL_STYLE);
+	if ((style & WS_VSCROLL) == WS_VSCROLL)
+	{
+		totalColWidthDynExceptName += DPIManagerV2::getSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+	}
+
+	ListView_SetColumnWidth(_hSelf, 0, totalWidth - totalColWidthDynExceptName);
 }
 
-std::vector<SwitcherFileInfo> VerticalFileSwitcherListView::getSelectedFiles(bool reverse) const
+std::vector<BufferViewInfo> VerticalFileSwitcherListView::getSelectedFiles(bool reverse) const
 {
-	std::vector<SwitcherFileInfo> files;
-	LVITEM item;
-	int nbItem = ListView_GetItemCount(_hSelf);
-	int i = 0;
-	for (; i < nbItem ; ++i)
+	std::vector<BufferViewInfo> files;
+	const int nbItem = ListView_GetItemCount(_hSelf);
+	for (int i = 0; i < nbItem; ++i)
 	{
 		int isSelected = ListView_GetItemState(_hSelf, i, LVIS_SELECTED);
 		bool isChosen = reverse?isSelected != LVIS_SELECTED:isSelected == LVIS_SELECTED;
 		if (isChosen)
 		{
-			item.mask = LVIF_PARAM;
-			item.iItem = i;
-			ListView_GetItem(_hSelf, &item);
-
-			TaskLstFnStatus *tlfs = (TaskLstFnStatus *)item.lParam;
-			files.push_back(SwitcherFileInfo(static_cast<BufferID>(tlfs->_bufID), tlfs->_iView));
+			const auto& odi = getOpenedDocInfo(static_cast<size_t>(i));
+			files.emplace_back(static_cast<BufferID>(odi->_bufID), odi->_iView);
 		}
 	}
 

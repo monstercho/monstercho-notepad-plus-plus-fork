@@ -15,38 +15,50 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
-#include <stdexcept>
 #include "DockingSplitter.h"
-#include "Notepad_plus_msgs.h"
-#include "Parameters.h"
+
+#include <windows.h>
+
+#include <stdexcept>
+
 #include "NppDarkMode.h"
+#include "Window.h"
+#include "dockingResource.h"
 
 BOOL DockingSplitter::_isVertReg = FALSE;
 BOOL DockingSplitter::_isHoriReg = FALSE;
 
-void DockingSplitter::init(HINSTANCE hInst, HWND hWnd, HWND hMessage, UINT flags)
+void DockingSplitter::init(HINSTANCE hInst, HWND hParent, HWND hMessage, UINT flags)
 {
-	Window::init(hInst, hWnd);
+	Window::init(hInst, hParent);
 	_hMessage = hMessage;
 	_flags = flags;
+}
 
-	WNDCLASS wc;
+void DockingSplitter::create()
+{
+	if (_hSelf != nullptr)
+		return;
 
-	if (flags & DMS_HORIZONTAL)
+	WNDCLASS wc{};
+	DWORD hwndExStyle = static_cast<DWORD>(::GetWindowLongPtr(_hParent, GWL_EXSTYLE));
+	_isRTL = hwndExStyle & WS_EX_LAYOUTRTL;
+
+	if (_flags & DMS_HORIZONTAL)
 	{
 		//double sided arrow pointing north-south as cursor
-		wc.hCursor			= ::LoadCursor(NULL,IDC_SIZENS);
-		wc.lpszClassName	= TEXT("nsdockspliter");
+		wc.hCursor = ::LoadCursor(NULL, IDC_SIZENS);
+		wc.lpszClassName = L"nsdockspliter";
 	}
 	else
 	{
 		// double sided arrow pointing east-west as cursor
-		wc.hCursor			= ::LoadCursor(NULL,IDC_SIZEWE);
-		wc.lpszClassName	= TEXT("wedockspliter");
+		wc.hCursor = ::LoadCursor(NULL, IDC_SIZEWE);
+		wc.lpszClassName = L"wedockspliter";
 	}
 
-	if (((_isHoriReg == FALSE) && (flags & DMS_HORIZONTAL)) ||
-		((_isVertReg == FALSE) && (flags & DMS_VERTICAL)))
+	if (((_isHoriReg == FALSE) && (_flags & DMS_HORIZONTAL)) ||
+		((_isVertReg == FALSE) && (_flags & DMS_VERTICAL)))
 	{
 		wc.style = CS_HREDRAW | CS_VREDRAW;
 		wc.lpfnWndProc = staticWinProc;
@@ -54,35 +66,44 @@ void DockingSplitter::init(HINSTANCE hInst, HWND hWnd, HWND hMessage, UINT flags
 		wc.cbWndExtra = 0;
 		wc.hInstance = _hInst;
 		wc.hIcon = NULL;
-		wc.hbrBackground = (HBRUSH)(COLOR_3DFACE+1);
+		wc.hbrBackground = ::GetSysColorBrush(COLOR_3DFACE);
 		wc.lpszMenuName = NULL;
 
 		if (!::RegisterClass(&wc))
 		{
-			throw std::runtime_error("DockingSplitter::init : RegisterClass() function failed");
+			throw std::runtime_error("DockingSplitter::create : RegisterClass() function failed");
 		}
-		else if (flags & DMS_HORIZONTAL)
+		else if (_flags & DMS_HORIZONTAL)
 		{
-			_isHoriReg	= TRUE;
+			_isHoriReg = TRUE;
 		}
 		else
 		{
-			_isVertReg	= TRUE;
+			_isVertReg = TRUE;
 		}
 	}
 
 	/* create splitter windows and initialize it */
-	_hSelf = ::CreateWindowEx( 0, wc.lpszClassName, TEXT(""), WS_CHILD | WS_VISIBLE,
-								CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-								_hParent, NULL, _hInst, (LPVOID)this);
+	// Create without WS_VISIBLE to avoid initial flashing before positioning
+	_hSelf = ::CreateWindowEx(0, wc.lpszClassName, L"", WS_CHILD,
+		CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+		_hParent, NULL, _hInst, static_cast<LPVOID>(this));
 
 	if (!_hSelf)
 	{
-		throw std::runtime_error("DockingSplitter::init : CreateWindowEx() function return null");
+		throw std::runtime_error("DockingSplitter::create : CreateWindowEx() function return null");
 	}
 }
 
-
+void DockingSplitter::reSizeTo(RECT& rc)
+{
+	// Lazily create the window when positioning for an active container
+	if (_hSelf == nullptr)
+	{
+		create();
+	}
+	Window::reSizeTo(rc);
+}
 
 LRESULT CALLBACK DockingSplitter::staticWinProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -90,7 +111,7 @@ LRESULT CALLBACK DockingSplitter::staticWinProc(HWND hwnd, UINT message, WPARAM 
 	switch (message)
 	{
 		case WM_NCCREATE :
-			pDockingSplitter = reinterpret_cast<DockingSplitter *>(reinterpret_cast<LPCREATESTRUCT>(lParam)->lpCreateParams);
+			pDockingSplitter = static_cast<DockingSplitter *>(reinterpret_cast<LPCREATESTRUCT>(lParam)->lpCreateParams);
 			pDockingSplitter->_hSelf = hwnd;
 			::SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pDockingSplitter));
 			return TRUE;
@@ -127,7 +148,7 @@ LRESULT DockingSplitter::runProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM 
 		{
 			if (_isLeftButtonDown == TRUE)
 			{
-				POINT	pt;
+				POINT pt{};
 
 				::GetCursorPos(&pt);
 
@@ -137,7 +158,7 @@ LRESULT DockingSplitter::runProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM 
 				}
 				else if (_ptOldPos.x != pt.x)
 				{
-					::SendMessage(_hMessage, DMM_MOVE_SPLITTER, _ptOldPos.x - pt.x, reinterpret_cast<LPARAM>(_hSelf));
+					::SendMessage(_hMessage, DMM_MOVE_SPLITTER, _isRTL ? pt.x - _ptOldPos.x : _ptOldPos.x - pt.x, reinterpret_cast<LPARAM>(_hSelf));
 				}
 				_ptOldPos = pt;
 			}
@@ -150,19 +171,13 @@ LRESULT DockingSplitter::runProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM 
 				break;
 			}
 
-			RECT rc = { 0 };
-			getClientRect(rc);
-
-			FillRect((HDC)wParam, &rc, NppDarkMode::getSofterBackgroundBrush());
-
-			return 1;
+			RECT rc{};
+			::GetClientRect(hwnd, &rc);
+			::FillRect(reinterpret_cast<HDC>(wParam), &rc, NppDarkMode::getDlgBackgroundBrush());
+			return TRUE;
 		}
 		default :
 			break;
 	}
 	return ::DefWindowProc(hwnd, message, wParam, lParam);
 }
-
-
-
-

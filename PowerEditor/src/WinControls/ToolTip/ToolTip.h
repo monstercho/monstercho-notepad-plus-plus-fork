@@ -23,30 +23,21 @@
 
 class ToolTip : public Window
 {
-public :
+public:
 	ToolTip() = default;
-    
-	void destroy(){
-		::DestroyWindow(_hSelf);
-		_hSelf = NULL;
-	};
 
-// Attributes
-public:
+	void destroy() override {
+		if (_hSelf != nullptr)
+		{
+			::DestroyWindow(_hSelf);
+			_hSelf = nullptr;
+		}
+	}
 
-// Implementation
-public:
-	virtual void init(HINSTANCE hInst, HWND hParent);
-	void Show(RECT rectTitle, const TCHAR* pszTitleText, int iXOff = 0, int iWidthOff = 0);
+	void init(HINSTANCE hInst, HWND hParent) override;
+	void Show(RECT rectTitle, const wchar_t* pszTitleText, int iXOff = 0, int iWidthOff = 0);
 
 protected:
-    WNDPROC		_defaultProc = nullptr;
 	BOOL		_bTrackMouse = FALSE;
-	TOOLINFO	_ti;
-
-    static LRESULT CALLBACK staticWinProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam) {
-        return (((ToolTip *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA)))->runProc(Message, wParam, lParam));
-    };
-	LRESULT runProc(UINT Message, WPARAM wParam, LPARAM lParam);
+	TOOLINFO	_ti = {};
 };
-

@@ -18,49 +18,53 @@
 #pragma once
 
 #include <windows.h>
+
 #include <commctrl.h>
 
 #include "DockingDlgInterface.h"
 #include "ansiCharPanel_rc.h"
-#include "ListView.h"
 #include "asciiListView.h"
 
-#define AI_PROJECTPANELTITLE		TEXT("ASCII Codes Insertion Panel")
+#define AI_PROJECTPANELTITLE		L"ASCII Codes Insertion Panel"
 
 class ScintillaEditView;
 
 class AnsiCharPanel : public DockingDlgInterface {
 public:
-	AnsiCharPanel(): DockingDlgInterface(IDD_ANSIASCII_PANEL) {};
+	AnsiCharPanel(): DockingDlgInterface(IDD_ANSIASCII_PANEL) {}
 
 	void init(HINSTANCE hInst, HWND hPere, ScintillaEditView **ppEditView) {
 		DockingDlgInterface::init(hInst, hPere);
 		_ppEditView = ppEditView;
-	};
+	}
 
-    void setParent(HWND parent2set){
-        _hParent = parent2set;
-    };
+	void setParent(HWND parent2set) {
+		_hParent = parent2set;
+	}
 
 	void switchEncoding();
 	void insertChar(unsigned char char2insert) const;
 	void insertString(LPWSTR string2insert) const;
 
-	virtual void setBackgroundColor(int bgColour) const {
+	void setBackgroundColor(COLORREF bgColour) override {
 		ListView_SetBkColor(_listView.getHSelf(), bgColour);
 		ListView_SetTextBkColor(_listView.getHSelf(), bgColour);
 		_listView.redraw(true);
-    };
-	virtual void setForegroundColor(int fgColour) const {
+	}
+
+	void setForegroundColor(COLORREF fgColour) override {
 		ListView_SetTextColor(_listView.getHSelf(), fgColour);
 		_listView.redraw(true);
-    };
-	
+	}
+
 protected:
-	virtual INT_PTR CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam);
+	intptr_t CALLBACK run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private:
 	ScintillaEditView **_ppEditView = nullptr;
 	AsciiListView _listView;
-};
 
+	using DockingDlgInterface::init;
+
+	void onDpiChanged(UINT prevDpi) override;
+};

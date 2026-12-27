@@ -10,12 +10,14 @@
 #include <cstring>
 
 #include <stdexcept>
+#include <utility>
 #include <string_view>
 #include <vector>
+#include <optional>
 #include <algorithm>
 #include <memory>
 
-#include "Platform.h"
+#include "Debugging.h"
 
 #include "Position.h"
 #include "UniqueString.h"
@@ -25,7 +27,7 @@
 #include "SparseVector.h"
 #include "ContractionState.h"
 
-using namespace Scintilla;
+using namespace Scintilla::Internal;
 
 namespace {
 
@@ -41,7 +43,7 @@ class ContractionState final : public IContractionState {
 
 	void EnsureData();
 
-	bool OneToOne() const noexcept {
+	[[nodiscard]] bool OneToOne() const noexcept {
 		// True when each document line is exactly one display line so need for
 		// complex data structures.
 		return visible == nullptr;
@@ -50,38 +52,40 @@ class ContractionState final : public IContractionState {
 	void InsertLine(Sci::Line lineDoc);
 	void DeleteLine(Sci::Line lineDoc);
 
+	// line_cast(): cast Sci::Line to either 32-bit or 64-bit value
+	// This avoids warnings from Visual C++ Code Analysis and shortens code
+	static constexpr LINE line_cast(Sci::Line line) noexcept {
+		return static_cast<LINE>(line);
+	}
+
 public:
 	ContractionState() noexcept;
-	// Deleted so ContractionState objects can not be copied.
-	ContractionState(const ContractionState &) = delete;
-	void operator=(const ContractionState &) = delete;
-	ContractionState(ContractionState &&) = delete;
-	void operator=(ContractionState &&) = delete;
-	~ContractionState() override;
 
 	void Clear() noexcept override;
 
-	Sci::Line LinesInDoc() const noexcept override;
-	Sci::Line LinesDisplayed() const noexcept override;
-	Sci::Line DisplayFromDoc(Sci::Line lineDoc) const noexcept override;
-	Sci::Line DisplayLastFromDoc(Sci::Line lineDoc) const noexcept override;
-	Sci::Line DocFromDisplay(Sci::Line lineDisplay) const noexcept override;
+	[[nodiscard]] Sci::Line LinesInDoc() const noexcept override;
+	[[nodiscard]] Sci::Line LinesDisplayed() const noexcept override;
+	[[nodiscard]] Sci::Line DisplayFromDoc(Sci::Line lineDoc) const noexcept override;
+	[[nodiscard]] Sci::Line DisplayFromDocSub(Sci::Line lineDoc, Sci::Line lineSub) const noexcept override;
+	[[nodiscard]] Sci::Line DisplayLastFromDoc(Sci::Line lineDoc) const noexcept override;
+	[[nodiscard]] Sci::Line DocFromDisplay(Sci::Line lineDisplay) const noexcept override;
 
 	void InsertLines(Sci::Line lineDoc, Sci::Line lineCount) override;
 	void DeleteLines(Sci::Line lineDoc, Sci::Line lineCount) override;
 
-	bool GetVisible(Sci::Line lineDoc) const noexcept override;
+	[[nodiscard]] bool GetVisible(Sci::Line lineDoc) const noexcept override;
 	bool SetVisible(Sci::Line lineDocStart, Sci::Line lineDocEnd, bool isVisible) override;
-	bool HiddenLines() const noexcept override;
+	[[nodiscard]] bool HiddenLines() const noexcept override;
 
-	const char *GetFoldDisplayText(Sci::Line lineDoc) const noexcept override;
+	[[nodiscard]] const char *GetFoldDisplayText(Sci::Line lineDoc) const noexcept override;
 	bool SetFoldDisplayText(Sci::Line lineDoc, const char *text) override;
 
-	bool GetExpanded(Sci::Line lineDoc) const noexcept override;
+	[[nodiscard]] bool GetExpanded(Sci::Line lineDoc) const noexcept override;
 	bool SetExpanded(Sci::Line lineDoc, bool isExpanded) override;
-	Sci::Line ContractedNext(Sci::Line lineDocStart) const noexcept override;
+	bool ExpandAll() override;
+	[[nodiscard]] Sci::Line ContractedNext(Sci::Line lineDocStart) const noexcept override;
 
-	int GetHeight(Sci::Line lineDoc) const noexcept override;
+	[[nodiscard]] int GetHeight(Sci::Line lineDoc) const noexcept override;
 	bool SetHeight(Sci::Line lineDoc, int height) override;
 
 	void ShowAll() noexcept override;
@@ -91,11 +95,6 @@ public:
 
 template <typename LINE>
 ContractionState<LINE>::ContractionState() noexcept : linesInDocument(1) {
-}
-
-template <typename LINE>
-ContractionState<LINE>::~ContractionState() {
-	Clear();
 }
 
 template <typename LINE>
@@ -115,7 +114,7 @@ void ContractionState<LINE>::InsertLine(Sci::Line lineDoc) {
 	if (OneToOne()) {
 		linesInDocument++;
 	} else {
-		const LINE lineDocCast = static_cast<LINE>(lineDoc);
+		const LINE lineDocCast = line_cast(lineDoc);
 		visible->InsertSpace(lineDocCast, 1);
 		visible->SetValueAt(lineDocCast, 1);
 		expanded->InsertSpace(lineDocCast, 1);
@@ -125,7 +124,7 @@ void ContractionState<LINE>::InsertLine(Sci::Line lineDoc) {
 		foldDisplayTexts->InsertSpace(lineDocCast, 1);
 		foldDisplayTexts->SetValueAt(lineDocCast, nullptr);
 		const Sci::Line lineDisplay = DisplayFromDoc(lineDoc);
-		displayLines->InsertPartition(lineDocCast, static_cast<LINE>(lineDisplay));
+		displayLines->InsertPartition(lineDocCast, line_cast(lineDisplay));
 		displayLines->InsertText(lineDocCast, 1);
 	}
 }
@@ -135,7 +134,7 @@ void ContractionState<LINE>::DeleteLine(Sci::Line lineDoc) {
 	if (OneToOne()) {
 		linesInDocument--;
 	} else {
-		const LINE lineDocCast = static_cast<LINE>(lineDoc);
+		const LINE lineDocCast = line_cast(lineDoc);
 		if (GetVisible(lineDoc)) {
 			displayLines->InsertText(lineDocCast, -heights->ValueAt(lineDocCast));
 		}
@@ -161,29 +160,32 @@ template <typename LINE>
 Sci::Line ContractionState<LINE>::LinesInDoc() const noexcept {
 	if (OneToOne()) {
 		return linesInDocument;
-	} else {
-		return displayLines->Partitions() - 1;
 	}
+	return displayLines->Partitions() - 1;
 }
 
 template <typename LINE>
 Sci::Line ContractionState<LINE>::LinesDisplayed() const noexcept {
 	if (OneToOne()) {
 		return linesInDocument;
-	} else {
-		return displayLines->PositionFromPartition(static_cast<LINE>(LinesInDoc()));
 	}
+	return displayLines->PositionFromPartition(line_cast(LinesInDoc()));
 }
 
 template <typename LINE>
 Sci::Line ContractionState<LINE>::DisplayFromDoc(Sci::Line lineDoc) const noexcept {
 	if (OneToOne()) {
 		return (lineDoc <= linesInDocument) ? lineDoc : linesInDocument;
-	} else {
-		if (lineDoc > displayLines->Partitions())
-			lineDoc = displayLines->Partitions();
-		return displayLines->PositionFromPartition(static_cast<LINE>(lineDoc));
 	}
+	if (lineDoc > displayLines->Partitions())
+		lineDoc = displayLines->Partitions();
+	return displayLines->PositionFromPartition(line_cast(lineDoc));
+}
+
+template <typename LINE>
+Sci::Line ContractionState<LINE>::DisplayFromDocSub(Sci::Line lineDoc, Sci::Line lineSub) const noexcept {
+	return DisplayFromDoc(lineDoc) +
+		std::min(lineSub, static_cast<Sci::Line>(GetHeight(lineDoc) - 1));
 }
 
 template <typename LINE>
@@ -195,23 +197,22 @@ template <typename LINE>
 Sci::Line ContractionState<LINE>::DocFromDisplay(Sci::Line lineDisplay) const noexcept {
 	if (OneToOne()) {
 		return lineDisplay;
-	} else {
-		if (lineDisplay <= 0) {
-			return 0;
-		}
-		if (lineDisplay > LinesDisplayed()) {
-			return displayLines->PartitionFromPosition(static_cast<LINE>(LinesDisplayed()));
-		}
-		const Sci::Line lineDoc = displayLines->PartitionFromPosition(static_cast<LINE>(lineDisplay));
-		PLATFORM_ASSERT(GetVisible(lineDoc));
-		return lineDoc;
 	}
+	if (lineDisplay < 0) {
+		return 0;
+	}
+	if (lineDisplay > LinesDisplayed()) {
+		return displayLines->PartitionFromPosition(line_cast(LinesDisplayed()));
+	}
+	const Sci::Line lineDoc = displayLines->PartitionFromPosition(line_cast(lineDisplay));
+	PLATFORM_ASSERT(GetVisible(lineDoc));
+	return lineDoc;
 }
 
 template <typename LINE>
 void ContractionState<LINE>::InsertLines(Sci::Line lineDoc, Sci::Line lineCount) {
 	if (OneToOne()) {
-		linesInDocument += static_cast<LINE>(lineCount);
+		linesInDocument += line_cast(lineCount);
 	} else {
 		for (Sci::Line l = 0; l < lineCount; l++) {
 			InsertLine(lineDoc + l);
@@ -223,7 +224,7 @@ void ContractionState<LINE>::InsertLines(Sci::Line lineDoc, Sci::Line lineCount)
 template <typename LINE>
 void ContractionState<LINE>::DeleteLines(Sci::Line lineDoc, Sci::Line lineCount) {
 	if (OneToOne()) {
-		linesInDocument -= static_cast<LINE>(lineCount);
+		linesInDocument -= line_cast(lineCount);
 	} else {
 		for (Sci::Line l = 0; l < lineCount; l++) {
 			DeleteLine(lineDoc);
@@ -236,46 +237,45 @@ template <typename LINE>
 bool ContractionState<LINE>::GetVisible(Sci::Line lineDoc) const noexcept {
 	if (OneToOne()) {
 		return true;
-	} else {
-		if (lineDoc >= visible->Length())
-			return true;
-		return visible->ValueAt(static_cast<LINE>(lineDoc)) == 1;
 	}
+	if (lineDoc >= visible->Length())
+		return true;
+	return visible->ValueAt(line_cast(lineDoc)) == 1;
 }
 
 template <typename LINE>
 bool ContractionState<LINE>::SetVisible(Sci::Line lineDocStart, Sci::Line lineDocEnd, bool isVisible) {
 	if (OneToOne() && isVisible) {
 		return false;
-	} else {
-		EnsureData();
-		Sci::Line delta = 0;
-		Check();
-		if ((lineDocStart <= lineDocEnd) && (lineDocStart >= 0) && (lineDocEnd < LinesInDoc())) {
-			for (Sci::Line line = lineDocStart; line <= lineDocEnd; line++) {
-				if (GetVisible(line) != isVisible) {
-					const int heightLine = heights->ValueAt(static_cast<LINE>(line));
-					const int difference = isVisible ? heightLine : -heightLine;
-					visible->SetValueAt(static_cast<LINE>(line), isVisible ? 1 : 0);
-					displayLines->InsertText(static_cast<LINE>(line), difference);
-					delta += difference;
-				}
+	}
+	EnsureData();
+	Check();
+	if ((lineDocStart <= lineDocEnd) && (lineDocStart >= 0) && (lineDocEnd < LinesInDoc())) {
+		bool changed = false;
+		for (Sci::Line line = lineDocStart; line <= lineDocEnd; line++) {
+			if (GetVisible(line) != isVisible) {
+				changed = true;
+				const int heightLine = heights->ValueAt(line_cast(line));
+				const int difference = isVisible ? heightLine : -heightLine;
+				displayLines->InsertText(line_cast(line), difference);
 			}
-		} else {
-			return false;
+		}
+		if (changed) {
+			visible->FillRange(line_cast(lineDocStart), isVisible ? 1 : 0,
+				line_cast(lineDocEnd - lineDocStart) + 1);
 		}
 		Check();
-		return delta != 0;
+		return changed;
 	}
+	return false;
 }
 
 template <typename LINE>
 bool ContractionState<LINE>::HiddenLines() const noexcept {
 	if (OneToOne()) {
 		return false;
-	} else {
-		return !visible->AllSameAs(1);
 	}
+	return !visible->AllSameAs(1);
 }
 
 template <typename LINE>
@@ -293,64 +293,67 @@ bool ContractionState<LINE>::SetFoldDisplayText(Sci::Line lineDoc, const char *t
 		foldDisplayTexts->SetValueAt(lineDoc, std::move(uns));
 		Check();
 		return true;
-	} else {
-		Check();
-		return false;
 	}
+	Check();
+	return false;
 }
 
 template <typename LINE>
 bool ContractionState<LINE>::GetExpanded(Sci::Line lineDoc) const noexcept {
 	if (OneToOne()) {
 		return true;
-	} else {
-		Check();
-		return expanded->ValueAt(static_cast<LINE>(lineDoc)) == 1;
 	}
+	Check();
+	return expanded->ValueAt(line_cast(lineDoc)) == 1;
 }
 
 template <typename LINE>
 bool ContractionState<LINE>::SetExpanded(Sci::Line lineDoc, bool isExpanded) {
 	if (OneToOne() && isExpanded) {
 		return false;
-	} else {
-		EnsureData();
-		if (isExpanded != (expanded->ValueAt(static_cast<LINE>(lineDoc)) == 1)) {
-			expanded->SetValueAt(static_cast<LINE>(lineDoc), isExpanded ? 1 : 0);
-			Check();
-			return true;
-		} else {
-			Check();
-			return false;
-		}
 	}
+	EnsureData();
+	if (isExpanded != (expanded->ValueAt(line_cast(lineDoc)) == 1)) {
+		expanded->SetValueAt(line_cast(lineDoc), isExpanded ? 1 : 0);
+		Check();
+		return true;
+	}
+	Check();
+	return false;
+}
+
+template <typename LINE>
+bool ContractionState<LINE>::ExpandAll() {
+	if (OneToOne()) {
+		return false;
+	}
+	const LINE lines = expanded->Length();
+	const bool changed = expanded->FillRange(0, 1, lines).changed;
+	Check();
+	return changed;
 }
 
 template <typename LINE>
 Sci::Line ContractionState<LINE>::ContractedNext(Sci::Line lineDocStart) const noexcept {
 	if (OneToOne()) {
 		return -1;
-	} else {
-		Check();
-		if (!expanded->ValueAt(static_cast<LINE>(lineDocStart))) {
-			return lineDocStart;
-		} else {
-			const Sci::Line lineDocNextChange = expanded->EndRun(static_cast<LINE>(lineDocStart));
-			if (lineDocNextChange < LinesInDoc())
-				return lineDocNextChange;
-			else
-				return -1;
-		}
 	}
+	Check();
+	if (!expanded->ValueAt(line_cast(lineDocStart))) {
+		return lineDocStart;
+	}
+	const Sci::Line lineDocNextChange = expanded->EndRun(line_cast(lineDocStart));
+	if (lineDocNextChange < LinesInDoc())
+		return lineDocNextChange;
+	return -1;
 }
 
 template <typename LINE>
 int ContractionState<LINE>::GetHeight(Sci::Line lineDoc) const noexcept {
 	if (OneToOne()) {
 		return 1;
-	} else {
-		return heights->ValueAt(static_cast<LINE>(lineDoc));
 	}
+	return heights->ValueAt(line_cast(lineDoc));
 }
 
 // Set the number of display lines needed for this line.
@@ -359,27 +362,25 @@ template <typename LINE>
 bool ContractionState<LINE>::SetHeight(Sci::Line lineDoc, int height) {
 	if (OneToOne() && (height == 1)) {
 		return false;
-	} else if (lineDoc < LinesInDoc()) {
+	}
+	if (lineDoc < LinesInDoc()) {
 		EnsureData();
 		if (GetHeight(lineDoc) != height) {
 			if (GetVisible(lineDoc)) {
-				displayLines->InsertText(static_cast<LINE>(lineDoc), height - GetHeight(lineDoc));
+				displayLines->InsertText(line_cast(lineDoc), height - GetHeight(lineDoc));
 			}
-			heights->SetValueAt(static_cast<LINE>(lineDoc), height);
+			heights->SetValueAt(line_cast(lineDoc), height);
 			Check();
 			return true;
-		} else {
-			Check();
-			return false;
 		}
-	} else {
-		return false;
+		Check();
 	}
+	return false;
 }
 
 template <typename LINE>
 void ContractionState<LINE>::ShowAll() noexcept {
-	const LINE lines = static_cast<LINE>(LinesInDoc());
+	const LINE lines = line_cast(LinesInDoc());
 	Clear();
 	linesInDocument = lines;
 }
@@ -409,13 +410,12 @@ void ContractionState<LINE>::Check() const noexcept {
 
 }
 
-namespace Scintilla {
+namespace Scintilla::Internal {
 
 std::unique_ptr<IContractionState> ContractionStateCreate(bool largeDocument) {
 	if (largeDocument)
 		return std::make_unique<ContractionState<Sci::Line>>();
-	else
-		return std::make_unique<ContractionState<int>>();
+	return std::make_unique<ContractionState<int>>();
 }
 
 }

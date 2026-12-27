@@ -14,19 +14,27 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#include "dockingResource.h"
+
 #include "DockingCont.h"
 
-#include "SplitterContainer.h"
-#include "ToolTip.h"
+#include <windows.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "Common.h"
+#include "Docking.h"
+#include "NppConstants.h"
+#include "NppDarkMode.h"
 #include "Parameters.h"
+#include "ToolTip.h"
+#include "dockingResource.h"
+#include "dpiManagerV2.h"
 #include "localization.h"
 
 using namespace std;
-
-#ifndef WH_MOUSE_LL
-#define WH_MOUSE_LL 14
-#endif
 
 static HWND		hWndServer		= NULL;
 static HHOOK	hookMouse		= NULL;
@@ -39,12 +47,12 @@ static LRESULT CALLBACK hookProcMouse(int nCode, WPARAM wParam, LPARAM lParam)
 		{
 		case WM_MOUSEMOVE:
 		case WM_NCMOUSEMOVE:
-			::PostMessage(hWndServer, UINT(wParam), 0, 0);
+			::PostMessage(hWndServer, static_cast<UINT>(wParam), 0, 0);
 			break;
 
 		case WM_LBUTTONUP:
 		case WM_NCLBUTTONUP:
-			::PostMessage(hWndServer, UINT(wParam), 0, 0);
+			::PostMessage(hWndServer, static_cast<UINT>(wParam), 0, 0);
 			break;
 
 		default:
@@ -58,36 +66,19 @@ static LRESULT CALLBACK hookProcMouse(int nCode, WPARAM wParam, LPARAM lParam)
 
 DockingCont::DockingCont()
 {
-	_isMouseOver		= FALSE;
-	_isMouseClose		= FALSE;
-	_isMouseDown		= FALSE;
-	_isFloating			= false;
-	_isTopCaption		= CAPTION_TOP;
-	_dragFromTab		= FALSE;
-	_hContTab			= NULL;
-	_hDefaultTabProc	= NULL;
-	_beginDrag			= FALSE;
-	_prevItem			= 0;
-	_hFont				= NULL;
-	_bTabTTHover		= FALSE;
-	_bCaptionTT			= FALSE;
-	_bCapTTHover		= FALSE;
-	_hoverMPos			= posClose;
-	_bDrawOgLine		= TRUE;
-	_vTbData.clear();
+	setDpi();
+	_captionHeightDynamic = _dpiManager.scale(HIGH_CAPTION);
+	_captionGapDynamic = _dpiManager.scale(CAPTION_GAP);
+	_closeButtonPosLeftDynamic = _dpiManager.scale(CLOSEBTN_POS_LEFT);
+	_closeButtonPosTopDynamic = _dpiManager.scale(CLOSEBTN_POS_TOP);
 
-	_captionHeightDynamic = NppParameters::getInstance()._dpiManager.scaleY(_captionHeightDynamic);
-	_captionGapDynamic = NppParameters::getInstance()._dpiManager.scaleY(_captionGapDynamic);
-	_closeButtonPosLeftDynamic = NppParameters::getInstance()._dpiManager.scaleX(_closeButtonPosLeftDynamic);
-	_closeButtonPosTopDynamic = NppParameters::getInstance()._dpiManager.scaleY(_closeButtonPosTopDynamic);
-
-	_closeButtonWidth = NppParameters::getInstance()._dpiManager.scaleX(12); // bitmap image is 12x12
-	_closeButtonHeight = NppParameters::getInstance()._dpiManager.scaleY(12);
+	_closeButtonWidth = _dpiManager.scale(g_dockingContCloseBtnSize);
+	_closeButtonHeight = _dpiManager.scale(g_dockingContCloseBtnSize);
 }
 
 DockingCont::~DockingCont()
 {
-	::DeleteObject(_hFont);
+	destroyFonts();
 }
 
 
@@ -95,14 +86,15 @@ void DockingCont::doDialog(bool willBeShown, bool isFloating)
 {
 	if (!isCreated())
 	{
-		create(IDD_CONTAINER_DLG);
+		NativeLangSpeaker* pNativeSpeaker = NppParameters::getInstance().getNativeLangSpeaker();
+		create(IDD_CONTAINER_DLG, pNativeSpeaker->isRTL(), true, 0);
 
 		_isFloating  = isFloating;
 
 		if (_isFloating)
 		{
 			::SetWindowLongPtr(_hSelf, GWL_STYLE, POPUP_STYLES);
-			::SetWindowLongPtr(_hSelf, GWL_EXSTYLE, POPUP_EXSTYLES);
+			::SetWindowLongPtr(_hSelf, GWL_EXSTYLE, pNativeSpeaker->isRTL()? POPUP_EXSTYLES | WS_EX_LAYOUTRTL : POPUP_EXSTYLES);
 			::ShowWindow(_hCaption, SW_HIDE);
 		}
 		else
@@ -112,17 +104,21 @@ void DockingCont::doDialog(bool willBeShown, bool isFloating)
 			::ShowWindow(_hCaption, SW_SHOW);
 		}
 
-		//If you want defualt GUI font
-		_hFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+		//If you want default GUI font
+		LOGFONT lfTab{ DPIManagerV2::getDefaultGUIFontForDpi(_hParent) };
+		_hFont = ::CreateFontIndirect(&lfTab);
+
+		LOGFONT lfCaption{ DPIManagerV2::getDefaultGUIFontForDpi(_hParent, DPIManagerV2::FontType::smcaption) };
+		_hFontCaption = ::CreateFontIndirect(&lfCaption);
 	}
 
 	display(willBeShown);
 }
 
 
-tTbData* DockingCont::createToolbar(tTbData data)
+DockedWidgetData* DockingCont::createDockedWidget(const DockedWidgetData& data)
 {
-	tTbData *pTbData = new tTbData;
+	DockedWidgetData *pTbData = new DockedWidgetData;
 
 	*pTbData = data;
 
@@ -140,66 +136,61 @@ tTbData* DockingCont::createToolbar(tTbData data)
 	::SetParent(pTbData->hClient, ::GetDlgItem(_hSelf, IDC_CLIENT_TAB));
 
 	// set names for captions and view toolbar
-	viewToolbar(pTbData);
+	viewDockedWidget(pTbData);
 
 	// attach to list
-	_vTbData.push_back(pTbData);
+	_dwDataVect.push_back(pTbData);
 
 	return pTbData;
 }
 
 
-void DockingCont::removeToolbar(tTbData TbData)
+void DockingCont::removeDockedWidget(const DockedWidgetData& data)
 {
 	// remove from list
-	// items in _vTbData are removed in the loop so _vTbData.size() should be checked in every iteration
-	for (size_t iTb = 0 ; iTb < _vTbData.size(); ++iTb)
+	// items in _dwDataVect are removed in the loop so _dwDataVect.size() should be checked in every iteration
+	for (size_t iTb = 0 ; iTb < _dwDataVect.size(); ++iTb)
 	{
-		if (_vTbData[iTb]->hClient == TbData.hClient)
+		if (_dwDataVect[iTb]->hClient == data.hClient)
 		{
 			// remove tab
-			removeTab(_vTbData[iTb]);
+			removeTab(_dwDataVect[iTb]);
 
 			// free resources
-			delete _vTbData[iTb];
-			vector<tTbData*>::iterator itr = _vTbData.begin() + iTb;
-			_vTbData.erase(itr);
+			delete _dwDataVect[iTb];
+			vector<DockedWidgetData*>::iterator itr = _dwDataVect.begin() + iTb;
+			_dwDataVect.erase(itr);
 		}
 	}
 }
 
-
-tTbData* DockingCont::findToolbarByWnd(HWND hClient)
+DockedWidgetData* DockingCont::findDockedWidgetByWnd(HWND hClient)
 {
-	tTbData*	pTbData		= NULL;
+	auto matchesWnd = [hClient](const DockedWidgetData* pTb) -> bool {
+			return pTb->hClient == hClient;
+		};
+
+	auto it = std::find_if(_dwDataVect.begin(), _dwDataVect.end(), matchesWnd);
+
+	return (it != _dwDataVect.end()) ? *it : nullptr;
+}
+
+DockedWidgetData* DockingCont::findDockedWidgetByName(wchar_t* pszName)
+{
+	DockedWidgetData*	pTbData		= NULL;
 
 	// find entry by handle
-	for (size_t iTb = 0, len = _vTbData.size(); iTb < len; ++iTb)
+	for (size_t iTb = 0, len = _dwDataVect.size(); iTb < len; ++iTb)
 	{
-		if (hClient == _vTbData[iTb]->hClient)
+		if (lstrcmp(pszName, _dwDataVect[iTb]->pszName) == 0)
 		{
-			pTbData = _vTbData[iTb];
+			pTbData = _dwDataVect[iTb];
 		}
 	}
 	return pTbData;
 }
 
-tTbData* DockingCont::findToolbarByName(TCHAR* pszName)
-{
-	tTbData*	pTbData		= NULL;
-
-	// find entry by handle
-	for (size_t iTb = 0, len = _vTbData.size(); iTb < len; ++iTb)
-	{
-		if (lstrcmp(pszName, _vTbData[iTb]->pszName) == 0)
-		{
-			pTbData = _vTbData[iTb];
-		}
-	}
-	return pTbData;
-}
-
-void DockingCont::setActiveTb(tTbData* pTbData)
+void DockingCont::setActiveTb(DockedWidgetData* pTbData)
 {
 	int iItem = searchPosInTab(pTbData);
 	setActiveTb(iItem);
@@ -218,27 +209,24 @@ int DockingCont::getActiveTb()
 	return static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETCURSEL, 0, 0));
 }
 
-tTbData* DockingCont::getDataOfActiveTb()
+DockedWidgetData* DockingCont::getDataOfActiveTb()
 {
-	tTbData*	pTbData	= NULL;
-	int			iItem	= getActiveTb();
+	int iItem = getActiveTb();
 
-	if (iItem != -1)
-	{
-		TCITEM	tcItem	= {0};
+	if (iItem == -1) // no active tab
+		return nullptr;
 
-		tcItem.mask		= TCIF_PARAM;
-		::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-		pTbData = (tTbData*)tcItem.lParam;
-	}
+	TCITEM tcItem {};
+	tcItem.mask = TCIF_PARAM;
+	::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
 
-	return pTbData;
+	return reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
 }
 
-vector<tTbData*> DockingCont::getDataOfVisTb()
+vector<DockedWidgetData*> DockingCont::getDataOfVisTb()
 {
-	vector<tTbData*> vTbData;
-	TCITEM tcItem = {0};
+	vector<DockedWidgetData*> vTbData;
+	TCITEM tcItem {};
 	int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 
 	tcItem.mask	= TCIF_PARAM;
@@ -246,14 +234,14 @@ vector<tTbData*> DockingCont::getDataOfVisTb()
 	for (int iItem = 0; iItem < iItemCnt; ++iItem)
 	{
 		::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-		vTbData.push_back((tTbData*)tcItem.lParam);
+		vTbData.push_back(reinterpret_cast<DockedWidgetData*>(tcItem.lParam));
 	}
 	return vTbData;
 }
 
-bool DockingCont::isTbVis(tTbData* data)
+bool DockingCont::isTbVis(DockedWidgetData* data)
 {
-	TCITEM tcItem = {0};
+	TCITEM tcItem {};
 	int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 
 	tcItem.mask	= TCIF_PARAM;
@@ -261,24 +249,55 @@ bool DockingCont::isTbVis(tTbData* data)
 	for (int iItem = 0; iItem < iItemCnt; ++iItem)
 	{
 		::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-		if (!tcItem.lParam)
+		DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+		if (!dwData)
 			return false;
-		if (((tTbData*)tcItem.lParam) == data)
+
+		if (dwData == data)
 			return true;
 	}
 	return false;
 }
 
 
+void DockingCont::destroyFonts()
+{
+	if (_hFont != nullptr)
+	{
+		::DeleteObject(_hFont);
+		_hFont = nullptr;
+	}
+
+	if (_hFontCaption != nullptr)
+	{
+		::DeleteObject(_hFontCaption);
+		_hFontCaption = nullptr;
+	}
+}
+
 //
 //    Process function of caption bar
 //
 LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam)
 {
-	static ToolTip	toolTip;
+	static ToolTip toolTip;
 
 	switch (Message)
 	{
+		case WM_ERASEBKGND:
+		{
+			if (!NppDarkMode::isEnabled())
+			{
+				break;
+			}
+
+			RECT rc{};
+			::GetClientRect(hwnd, &rc);
+			::FillRect(reinterpret_cast<HDC>(wParam), &rc, NppDarkMode::getDlgBackgroundBrush());
+			return TRUE;
+		}
+
 		case WM_LBUTTONDOWN:
 		{
 			_isMouseDown = TRUE;
@@ -295,15 +314,15 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 				if (!hookMouse)
 				{
 					DWORD dwError = ::GetLastError();
-					TCHAR  str[128];
-					::wsprintf(str, TEXT("GetLastError() returned %lu"), dwError);
-					::MessageBox(NULL, str, TEXT("SetWindowsHookEx(MOUSE) failed on runProcCaption"), MB_OK | MB_ICONERROR);
+					wchar_t str[128]{};
+					::wsprintf(str, L"GetLastError() returned %lu", dwError);
+					NppDarkMode::darkMessageBoxW(nullptr, str, L"SetWindowsHookEx(MOUSE) failed on runProcCaption", MB_OK | MB_ICONERROR);
 				}
-				::RedrawWindow(hwnd, NULL, NULL, TRUE);
+				::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE);
 			}
 
 			focusClient();
-			return TRUE;
+			return 0;
 		}
 		case WM_LBUTTONUP:
 		{
@@ -322,7 +341,7 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 			}
 			
 			focusClient();
-			return TRUE;
+			return 0;
 		}
 		case WM_LBUTTONDBLCLK:
 		{
@@ -330,11 +349,11 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 				::SendMessage(_hParent, DMM_FLOATALL, 0, reinterpret_cast<LPARAM>(this));
 
 			focusClient();
-			return TRUE;
+			return 0;
 		}
 		case WM_MOUSEMOVE:
 		{
-			POINT	pt			= {0};
+			POINT pt {};
 
 			// get correct cursor position
 			::GetCursorPos(&pt);
@@ -365,7 +384,7 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 					if (_isMouseOver != isMouseOver)
 					{
 						::SetFocus(NULL);
-						::RedrawWindow(hwnd, NULL, NULL, TRUE);
+						::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE);
 					}
 				}
 			}
@@ -375,7 +394,7 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 
 				if ((_bCaptionTT == TRUE) || (_hoverMPos == posClose))
 				{
-					TRACKMOUSEEVENT tme;
+					TRACKMOUSEEVENT tme{};
 					tme.cbSize = sizeof(tme);
 					tme.hwndTrack = hwnd;
 					tme.dwFlags = TME_LEAVE | TME_HOVER;
@@ -389,12 +408,12 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 				toolTip.destroy();
 				_bCapTTHover = FALSE;
 			}
-			return TRUE;
+			return 0;
 		}
 		case WM_MOUSEHOVER:
 		{
-			RECT	rc	= {0};
-			POINT	pt	= {0};
+			RECT rc {};
+			POINT pt {};
 
 
 			// get mouse position
@@ -408,16 +427,16 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 			else
 			{
 				NativeLangSpeaker *pNativeSpeaker = (NppParameters::getInstance()).getNativeLangSpeaker();
-				generic_string tip = pNativeSpeaker->getLocalizedStrFromID("close-panel-tip", TEXT("Close"));
+				wstring tip = pNativeSpeaker->getLocalizedStrFromID("close-panel-tip", L"Close");
 				toolTip.Show(rc, tip.c_str(), pt.x, pt.y + 20);
 			}
-			return TRUE;
+			return 0;
 		}
 		case WM_MOUSELEAVE:
 		{
 			toolTip.destroy();
 			_bCapTTHover = FALSE;
-			return TRUE;
+			return 0;
 		}
 		case WM_SIZE:
 		{
@@ -427,56 +446,71 @@ LRESULT DockingCont::runProcCaption(HWND hwnd, UINT Message, WPARAM wParam, LPAR
 		}
 		case WM_SETTEXT:
 		{
-			::RedrawWindow(hwnd, NULL, NULL, TRUE);
+			::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE);
 			return TRUE;
 		}
 		default:
 			break;
 	}
 
-	return ::CallWindowProc(_hDefaultCaptionProc, hwnd, Message, wParam, lParam);
+	return ::DefSubclassProc(hwnd, Message, wParam, lParam);
+}
+
+LRESULT DockingCont::DockingCaptionSubclass(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+{
+	switch (uMsg)
+	{
+		case WM_NCDESTROY:
+		{
+			::RemoveWindowSubclass(hWnd, DockingCaptionSubclass, uIdSubclass);
+			break;
+		}
+
+		default:
+			break;
+	}
+	return reinterpret_cast<DockingCont*>(dwRefData)->runProcCaption(hWnd, uMsg, wParam, lParam);
 }
 
 void DockingCont::drawCaptionItem(DRAWITEMSTRUCT *pDrawItemStruct)
 {
-	HBRUSH		bgbrush		= NULL;
-	HFONT		hOldFont	= NULL;
-	RECT		rc			= pDrawItemStruct->rcItem;
-	HDC			hDc			= pDrawItemStruct->hDC;
-	HPEN		hPen		= ::CreatePen(PS_SOLID, 1, ::GetSysColor(COLOR_BTNSHADOW));
-	BITMAP		bmp			= {0};
-	HBITMAP		hBmpCur		= NULL;
-	HBITMAP		hBmpOld 	= NULL;
-	HBITMAP		hBmpNew		= NULL;
-	int length = static_cast<int32_t>(_pszCaption.length());
+	HBRUSH bgbrush = NULL;
+	HFONT hOldFont = NULL;
+	RECT rc = pDrawItemStruct->rcItem;
+	HDC hDc = pDrawItemStruct->hDC;
+	BITMAP bmp {};
+	HBITMAP hBmpCur = NULL;
+	HBITMAP hBmpOld = NULL;
+	HBITMAP hBmpNew = NULL;
+	const auto length = static_cast<int>(_pszCaption.length());
 
-	int nSavedDC			= ::SaveDC(hDc);
+	int nSavedDC = ::SaveDC(hDc);
 
 	// begin with paint
 	::SetBkMode(hDc, TRANSPARENT);
 
-	auto holdPen = static_cast<HPEN>(::SelectObject(hDc, NppDarkMode::isEnabled() ? NppDarkMode::getEdgePen() : hPen));
+	const auto oldClrDcPen = NppDarkMode::isEnabled() ? 0 : ::SetDCPenColor(hDc, ::GetSysColor(COLOR_BTNSHADOW));
+	auto holdPen = static_cast<HPEN>(::SelectObject(hDc, NppDarkMode::isEnabled() ? NppDarkMode::getEdgePen() : static_cast<HPEN>(::GetStockObject(DC_PEN))));
 
 	if (NppDarkMode::isEnabled())
 	{
-		bgbrush = ::CreateSolidBrush(_isActive ? NppDarkMode::getSofterBackgroundColor() : NppDarkMode::getBackgroundColor());
+		bgbrush = _isActive ? NppDarkMode::getCtrlBackgroundBrush() : NppDarkMode::getBackgroundBrush();
 		SetTextColor(hDc, NppDarkMode::getTextColor());
 	}
 	else
 	{
 		if (_isActive == TRUE)
 		{
-			bgbrush = ::CreateSolidBrush(::GetSysColor(COLOR_ACTIVECAPTION));
+			bgbrush = ::GetSysColorBrush(COLOR_ACTIVECAPTION);
 			::SetTextColor(hDc, ::GetSysColor(COLOR_CAPTIONTEXT));
 		}
 		else
 		{
-			bgbrush = ::CreateSolidBrush(::GetSysColor(COLOR_BTNFACE));
+			bgbrush = ::GetSysColorBrush(COLOR_BTNFACE);
 		}
 	}
 
 	// set text and/or caption grid
-	if (_isTopCaption == TRUE)
 	{
 		if (_isActive == TRUE)
 		{
@@ -505,94 +539,44 @@ void DockingCont::drawCaptionItem(DRAWITEMSTRUCT *pDrawItemStruct)
 		rc.left		+= 2;
 		rc.top		+= 1;
 		rc.right	-= 16;
-		hOldFont = (HFONT)::SelectObject(hDc, _hFont);
+		hOldFont = static_cast<HFONT>(::SelectObject(hDc, _hFontCaption));
 		::DrawText(hDc, _pszCaption.c_str(), length, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
 
 		// calculate text size and if its trankated...
-		SIZE	size	= {0};
+		SIZE	size	= {};
 		GetTextExtentPoint32(hDc, _pszCaption.c_str(), length, &size);
 		_bCaptionTT = (((rc.right - rc.left) < size.cx) ? TRUE : FALSE);
 
 		::SelectObject(hDc, hOldFont);
 	}
-	else
-	{
-		// create local font for vertical draw
-		HFONT	hFont;
-
-		if (_isActive == TRUE)
-		{
-			// fill background
-			::FillRect(hDc, &rc, bgbrush);
-			rc.right	-= 1;
-			rc.bottom	-= 1;
-		}
-		else
-		{
-			// fill background
-			rc.right	-= 1;
-			rc.bottom	-= 1;
-			::FillRect(hDc, &rc, bgbrush);
-
-			// draw grid lines
-			MoveToEx(hDc, rc.left , rc.top , NULL);
-			LineTo  (hDc, rc.right, rc.top );
-			LineTo  (hDc, rc.right, rc.bottom );
-			LineTo  (hDc, rc.left , rc.bottom );
-			LineTo  (hDc, rc.left , rc.top);
-		}
-
-		// draw text
-		rc.left		+= 1;
-		rc.top += _captionHeightDynamic;
-		// to make ellipsis working
-		rc.right	= rc.bottom - rc.top;
-		rc.bottom	+= 14;
-
-		hFont = ::CreateFont(12, 0, 90 * 10, 0,
-			 FW_NORMAL, FALSE, FALSE, FALSE,
-			 ANSI_CHARSET, OUT_DEFAULT_PRECIS,
-			 CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-			 DEFAULT_PITCH | FF_ROMAN,
-			 TEXT("MS Shell Dlg"));
-
-		hOldFont = (HFONT)::SelectObject(hDc, hFont);
-		::DrawText(hDc, _pszCaption.c_str(), length, &rc, DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-
-		// calculate text size and if its trankated...
-		SIZE	size	= {0};
-		GetTextExtentPoint32(hDc, _pszCaption.c_str(), length, &size);
-		_bCaptionTT = (((rc.bottom - rc.top) < size.cy) ? TRUE : FALSE);
-
-		::SelectObject(hDc, hOldFont);
-		::DeleteObject(hFont);
-	}
+	
 	::SelectObject(hDc, holdPen);
-	::DeleteObject(hPen);
-	::DeleteObject(bgbrush);
+	if (!NppDarkMode::isEnabled())
+	{
+		::SetDCPenColor(hDc, oldClrDcPen);
+	}
 
 	// draw button
 
 	if (NppDarkMode::isEnabled())
 	{
-		::SelectObject(hDc, NppParameters::getInstance().getDefaultUIFont());
+		if (_hFont == nullptr)
+		{
+			LOGFONT lf{ DPIManagerV2::getDefaultGUIFontForDpi(_hParent) };
+			_hFont = ::CreateFontIndirect(&lf);
+		}
+		auto hOld = static_cast<HFONT>(::SelectObject(hDc, _hFont));
 
 		rc = pDrawItemStruct->rcItem;
-		if (_isTopCaption == TRUE)
-		{
-			rc.left = rc.right - _closeButtonWidth - _closeButtonPosLeftDynamic;
-		}
-		else
-		{
-			rc.bottom = rc.top + _closeButtonWidth + _closeButtonPosLeftDynamic; // non-dark uses Left instead of Top for the button pos so being consistent
-		}
+		rc.left = rc.right - _closeButtonWidth - _closeButtonPosLeftDynamic;
 
 		if ((_isMouseOver == TRUE) && (_isMouseDown == TRUE))
 		{
 			::SetTextColor(hDc, RGB(0xFF, 0xFF, 0xFF));
 		}
 
-		::DrawText(hDc, L"x", 1, &rc, DT_VCENTER | DT_CENTER | DT_SINGLELINE);
+		::DrawText(hDc, L"✕", 1, &rc, DT_VCENTER | DT_CENTER | DT_SINGLELINE);
+		::SelectObject(hDc, hOld);
 	}
 	else
 	{
@@ -601,22 +585,19 @@ void DockingCont::drawCaptionItem(DRAWITEMSTRUCT *pDrawItemStruct)
 
 		// select correct bitmap
 		if ((_isMouseOver == TRUE) && (_isMouseDown == TRUE))
-			hBmpCur = (HBITMAP)::LoadImage(_hInst, MAKEINTRESOURCE(IDB_CLOSE_DOWN), IMAGE_BITMAP, _closeButtonWidth, _closeButtonHeight, 0);
+			hBmpCur = static_cast<HBITMAP>(::LoadImage(_hInst, MAKEINTRESOURCE(IDB_CLOSE_DOWN), IMAGE_BITMAP, _closeButtonWidth, _closeButtonHeight, 0));
 		else
-			hBmpCur = (HBITMAP)::LoadImage(_hInst, MAKEINTRESOURCE(IDB_CLOSE_UP), IMAGE_BITMAP, _closeButtonWidth, _closeButtonHeight, 0);
+			hBmpCur = static_cast<HBITMAP>(::LoadImage(_hInst, MAKEINTRESOURCE(IDB_CLOSE_UP), IMAGE_BITMAP, _closeButtonWidth, _closeButtonHeight, 0));
 
 		// blit bitmap into the destination
 		::GetObject(hBmpCur, sizeof(bmp), &bmp);
-		hBmpOld = (HBITMAP)::SelectObject(dcMem, hBmpCur);
+		hBmpOld = static_cast<HBITMAP>(::SelectObject(dcMem, hBmpCur));
 		hBmpNew = ::CreateCompatibleBitmap(dcMem, bmp.bmWidth, bmp.bmHeight);
 
 		rc = pDrawItemStruct->rcItem;
 		::SelectObject(hDc, hBmpNew);
 
-		if (_isTopCaption == TRUE)
-			::BitBlt(hDc, rc.right - bmp.bmWidth - _closeButtonPosLeftDynamic, _closeButtonPosTopDynamic, bmp.bmWidth, bmp.bmHeight, dcMem, 0, 0, SRCCOPY);
-		else
-			::BitBlt(hDc, _closeButtonPosLeftDynamic, _closeButtonPosLeftDynamic, bmp.bmWidth, bmp.bmHeight, dcMem, 0, 0, SRCCOPY);
+		::BitBlt(hDc, rc.right - bmp.bmWidth - _closeButtonPosLeftDynamic, _closeButtonPosTopDynamic, bmp.bmWidth, bmp.bmHeight, dcMem, 0, 0, SRCCOPY);
 
 		::SelectObject(dcMem, hBmpOld);
 		::DeleteObject(hBmpCur);
@@ -627,37 +608,22 @@ void DockingCont::drawCaptionItem(DRAWITEMSTRUCT *pDrawItemStruct)
 	::RestoreDC(hDc, nSavedDC);
 }
 
-eMousePos DockingCont::isInRect(HWND hwnd, int x, int y)
+eMousePos DockingCont::isInRect(HWND hwnd, int x, int y) const
 {
-	RECT		rc;
-	eMousePos	ret	= posOutside;
+	RECT rc{};
+	eMousePos ret = posOutside;
 
 	::GetWindowRect(hwnd, &rc);
-	ScreenRectToClientRect(hwnd, &rc);
+	::MapWindowPoints(nullptr, hwnd, reinterpret_cast<LPPOINT>(&rc), 2);
 
-	if (_isTopCaption == TRUE)
+	if ((x > rc.left) && (x < rc.right - _captionHeightDynamic) && (y > rc.top) && (y < rc.bottom))
 	{
-		if ((x > rc.left) && (x < rc.right - _captionHeightDynamic) && (y > rc.top) && (y < rc.bottom))
-		{
-			ret = posCaption;
-		}
-		else if ((x > rc.right - (_closeButtonWidth + _closeButtonPosLeftDynamic)) && (x < (rc.right - _closeButtonPosLeftDynamic)) &&
-			(y >(rc.top + _closeButtonPosTopDynamic)) && (y < (rc.bottom - _closeButtonPosTopDynamic)))
-		{
-			ret = posClose;
-		}
+		ret = posCaption;
 	}
-	else
+	else if ((x > rc.right - (_closeButtonWidth + _closeButtonPosLeftDynamic)) && (x < (rc.right - _closeButtonPosLeftDynamic)) &&
+		(y > (rc.top + _closeButtonPosTopDynamic)) && (y < (rc.bottom - _closeButtonPosTopDynamic)))
 	{
-		if ((x > rc.left) && (x < rc.right) && (y > rc.top + _captionHeightDynamic) && (y < rc.bottom))
-		{
-			ret = posCaption;
-		}
-		else if ((x > rc.left + _closeButtonPosLeftDynamic) && (x < rc.right - _closeButtonPosLeftDynamic) &&
-			(y >(rc.top + _closeButtonPosTopDynamic)) && (y < (rc.top + (_closeButtonHeight + _closeButtonPosLeftDynamic))))
-		{
-			ret = posClose;
-		}
+		ret = posClose;
 	}
 
 	return ret;
@@ -680,6 +646,9 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 				break;
 			}
 
+			RECT rc {};
+			::GetClientRect(hwnd, &rc);
+			::FillRect(reinterpret_cast<HDC>(wParam), &rc, NppDarkMode::getDlgBackgroundBrush());
 			return TRUE;
 		}
 
@@ -696,9 +665,9 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 				break;
 			}
 
-			PAINTSTRUCT ps;
-			HDC hdc = BeginPaint(hwnd, &ps);
-			FillRect(hdc, &ps.rcPaint, NppDarkMode::getBackgroundBrush());
+			PAINTSTRUCT ps{};
+			HDC hdc = ::BeginPaint(hwnd, &ps);
+			::FillRect(hdc, &ps.rcPaint, NppDarkMode::getDlgBackgroundBrush());
 
 			UINT id = ::GetDlgCtrlID(hwnd);
 
@@ -716,13 +685,22 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 			int nSelTab = TabCtrl_GetCurSel(hwnd);
 			for (int i = 0; i < nTabs; ++i)
 			{
-				DRAWITEMSTRUCT dis = { ODT_TAB, id, (UINT)i, ODA_DRAWENTIRE, ODS_DEFAULT, hwnd, hdc };
+				DRAWITEMSTRUCT dis{};
+				dis.CtlType = ODT_TAB;
+				dis.CtlID = id;
+				dis.itemID = static_cast<UINT>(i);
+				dis.itemAction = ODA_DRAWENTIRE;
+				dis.itemState = ODS_DEFAULT;
+				dis.hwndItem = hwnd;
+				dis.hDC = hdc;
+
 				TabCtrl_GetItemRect(hwnd, i, &dis.rcItem);
 
 				if (i == nFocusTab)
 				{
 					dis.itemState |= ODS_FOCUS;
 				}
+
 				if (i == nSelTab)
 				{
 					dis.itemState |= ODS_SELECTED;
@@ -730,26 +708,26 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 
 				dis.itemState |= ODS_NOFOCUSRECT; // maybe, does it handle it already?
 
-				RECT rcIntersect = { 0 };
+				RECT rcIntersect {};
 				if (IntersectRect(&rcIntersect, &ps.rcPaint, &dis.rcItem))
 				{
+					dis.rcItem.right -= 1;
+					::OffsetRect(&dis.rcItem, 0, _dpiManager.scale(CAPTION_GAP * 2));
 					if (i == 0)
 					{
 						POINT edges[] = {
 							{dis.rcItem.left - 1, dis.rcItem.top},
-							{dis.rcItem.left - 1, dis.rcItem.bottom + 2}
+							{dis.rcItem.left - 1, dis.rcItem.bottom}
 						};
 						Polyline(hdc, edges, _countof(edges));
 					}
 					
 					{
 						POINT edges[] = {
-							{dis.rcItem.right - 1, dis.rcItem.top},
-							{dis.rcItem.right - 1, dis.rcItem.bottom + 2}
+							{dis.rcItem.right, dis.rcItem.top},
+							{dis.rcItem.right, dis.rcItem.bottom}
 						};
 						Polyline(hdc, edges, _countof(edges));
-						dis.rcItem.right -= 1;
-						dis.rcItem.bottom += 2;
 					}
 
 					HRGN hClip = CreateRectRgnIndirect(&dis.rcItem);
@@ -780,12 +758,12 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 		case WM_LBUTTONDOWN:
 		{
 			_beginDrag	= TRUE;
-			return TRUE;
+			return 0;
 		}
 		case WM_LBUTTONUP:
 		{
 			int				iItem	= 0;
-			TCHITTESTINFO	info	= {0};
+			TCHITTESTINFO	info	= {};
 
 			// get selected sub item
 			info.pt.x = LOWORD(lParam);
@@ -794,18 +772,18 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 
 			selectTab(iItem);
 			_beginDrag = FALSE;
-			return TRUE;
+			return 0;
 		}
 		case WM_LBUTTONDBLCLK:
 		{
 			NotifyParent((_isFloating == true)?DMM_DOCK:DMM_FLOAT);
-			return TRUE;
+			return 0;
 		}
 		case WM_MBUTTONUP:
 		{
-			int				iItem	= 0;
-			TCITEM			tcItem	= {0};
-			TCHITTESTINFO	info	= {0};
+			int iItem	= 0;
+			TCITEM tcItem {};
+			TCHITTESTINFO info {};
 
 			// get selected sub item
 			info.pt.x = LOWORD(lParam);
@@ -817,22 +795,23 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 			// get data and hide toolbar
 			tcItem.mask		= TCIF_PARAM;
 			::SendMessage(hwnd, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
+			DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
 
-			if (!tcItem.lParam)
+			if (!dwData)
 				return FALSE;
 
 			// notify child windows
 			if (NotifyParent(DMM_CLOSE) == 0)
 			{
-				hideToolbar((tTbData*)tcItem.lParam);
+				hideDockedWidget(dwData);
 			}
-			return TRUE;
+			return 0;
 		}
 
 		case WM_MOUSEMOVE:
 		{
 			int				iItem	= 0;
-			TCHITTESTINFO	info	= {0};
+			TCHITTESTINFO	info	= {};
 
 			// get selected sub item
 			info.pt.x = LOWORD(lParam);
@@ -854,7 +833,7 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 
 				if ((_bTabTTHover == FALSE) && (iItem != iItemSel))
 				{
-					TRACKMOUSEEVENT tme;
+					TRACKMOUSEEVENT tme{};
 					tme.cbSize = sizeof(tme);
 					tme.hwndTrack = hwnd;
 					tme.dwFlags = TME_LEAVE | TME_HOVER;
@@ -870,11 +849,8 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 					}
 					else if (iItem != _iLastHovered)
 					{
-						TCITEM	tcItem	= {0};
-						RECT	rc		= {0};
-
-						// destroy old tooltip
-						toolTip.destroy();
+						TCITEM tcItem {};
+						RECT rc {};
 
 						// recalc mouse position
 						::ClientToScreen(hwnd, &info.pt);
@@ -882,11 +858,16 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 						// get text of toolbar
 						tcItem.mask		= TCIF_PARAM;
 						::SendMessage(hwnd, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-						if (!tcItem.lParam)
-							return FALSE;
+						DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+						if (!dwData)
+							break;
+
+						// destroy old tooltip
+						toolTip.destroy();
 
 						toolTip.init(_hInst, hwnd);
-						toolTip.Show(rc, (reinterpret_cast<tTbData*>(tcItem.lParam))->pszName, info.pt.x, info.pt.y + 20);
+						toolTip.Show(rc, dwData->pszName, info.pt.x, info.pt.y + 20);
 					}
 				}
 
@@ -895,15 +876,15 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 
 				_beginDrag = FALSE;
 			}
-			return TRUE;
+			return 0;
 		}
 
 		case WM_MOUSEHOVER:
 		{
-			int				iItem	= 0;
-			TCITEM			tcItem	= {0};
-			RECT			rc		= {0};
-			TCHITTESTINFO	info	= {0};
+			int iItem = 0;
+			TCITEM tcItem {};
+			RECT rc {};
+			TCHITTESTINFO info {};
 
 			// get selected sub item
 			info.pt.x = LOWORD(lParam);
@@ -917,28 +898,28 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 			tcItem.mask		= TCIF_PARAM;
 			::SendMessage(hwnd, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
 			if (!tcItem.lParam)
-				return FALSE;
+				break;
 
 			toolTip.init(_hInst, hwnd);
-			toolTip.Show(rc, ((tTbData*)tcItem.lParam)->pszName, info.pt.x, info.pt.y + 20);
-			return TRUE;
+			toolTip.Show(rc, reinterpret_cast<DockedWidgetData*>(tcItem.lParam)->pszName, info.pt.x, info.pt.y + 20);
+			return 0;
 		}
 
 		case WM_MOUSELEAVE:
 		{
 			toolTip.destroy();
 			_bTabTTHover = FALSE;
-			return TRUE;
+			return 0;
 		}
 
 		case WM_NOTIFY:
 		{
-			LPNMHDR	lpnmhdr = (LPNMHDR)lParam;
+			LPNMHDR	lpnmhdr = reinterpret_cast<LPNMHDR>(lParam);
 
 			if ((lpnmhdr->hwndFrom == _hContTab) && (lpnmhdr->code == TCN_GETOBJECT))
 			{
 				int				iItem	= 0;
-				TCHITTESTINFO	info	= {0};
+				TCHITTESTINFO	info	= {};
 
 				// get selected sub item
 				info.pt.x = LOWORD(lParam);
@@ -946,98 +927,124 @@ LRESULT DockingCont::runProcTab(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 				iItem = static_cast<int32_t>(::SendMessage(hwnd, TCM_HITTEST, 0, reinterpret_cast<LPARAM>(&info)));
 
 				selectTab(iItem);
+				return 0;
 			}
 			break;
 		}
+
+		case WM_PARENTNOTIFY:
+		{
+			switch (LOWORD(wParam))
+			{
+				case WM_CREATE:
+				{
+					auto hwndUpdown = reinterpret_cast<HWND>(lParam);
+					if (NppDarkMode::subclassTabUpDownControl(hwndUpdown))
+					{
+						_hTabUpdown = hwndUpdown;
+						return 0;
+					}
+					break;
+				}
+			}
+			break;
+		}
+
 		default:
 			break;
 	}
 
-	return ::CallWindowProc(_hDefaultTabProc, hwnd, Message, wParam, lParam);
+	return ::DefSubclassProc(hwnd, Message, wParam, lParam);
 }
 
-void DockingCont::drawTabItem(DRAWITEMSTRUCT *pDrawItemStruct)
+LRESULT DockingCont::DockingTabSubclass(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
 {
-	TCITEM	tcItem		= {0};
-	RECT	rc			= pDrawItemStruct->rcItem;
-	
-	int		nTab		= pDrawItemStruct->itemID;
-	bool	isSelected	= (nTab == getActiveTb());
+	switch (uMsg)
+	{
+		case WM_NCDESTROY:
+		{
+			::RemoveWindowSubclass(hWnd, DockingTabSubclass, uIdSubclass);
+			break;
+		}
+
+		default:
+			break;
+	}
+	return reinterpret_cast<DockingCont*>(dwRefData)->runProcTab(hWnd, uMsg, wParam, lParam);
+}
+
+void DockingCont::drawTabItem(DRAWITEMSTRUCT* pDrawItemStruct)
+{
+	TCITEM tcItem{};
+	RECT rc = pDrawItemStruct->rcItem;
+
+	int nTab = pDrawItemStruct->itemID;
+	bool isSelected = (nTab == getActiveTb());
 
 	// get current selected item
 	tcItem.mask = TCIF_PARAM;
 	::SendMessage(_hContTab, TCM_GETITEM, nTab, reinterpret_cast<LPARAM>(&tcItem));
-	if (!tcItem.lParam)
+	DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+	if (!dwData)
 		return;
 
-	const TCHAR *text = reinterpret_cast<tTbData*>(tcItem.lParam)->pszName;
-	int		length = lstrlen(reinterpret_cast<tTbData*>(tcItem.lParam)->pszName);
-
+	const wchar_t* text = dwData->pszName;
+	int length = lstrlen(dwData->pszName);
 
 	// get drawing context
 	HDC hDc = pDrawItemStruct->hDC;
 
 	int nSavedDC = ::SaveDC(hDc);
 
-	// For some bizarre reason the rcItem you get extends above the actual
-	// drawing area. We have to workaround this "feature".
-	rc.top += ::GetSystemMetrics(SM_CYEDGE);
-
 	::SetBkMode(hDc, TRANSPARENT);
-	HBRUSH hBrush;
 
-	if (NppDarkMode::isEnabled() && isSelected)
+	const int onePadding = _dpiManager.scale(1);
+
+	if (NppDarkMode::isEnabled())
 	{
-		RECT selectedRect = rc;
-		selectedRect.top -= NppParameters::getInstance()._dpiManager.scaleY(2);
-		selectedRect.bottom += NppParameters::getInstance()._dpiManager.scaleX(4);
-		hBrush = ::CreateSolidBrush(NppDarkMode::getSofterBackgroundColor());
-		::FillRect(hDc, &selectedRect, hBrush);
-		::DeleteObject((HGDIOBJ)hBrush);
+		::FillRect(hDc, &rc, isSelected ? NppDarkMode::getCtrlBackgroundBrush() : NppDarkMode::getBackgroundBrush());
+		::OffsetRect(&rc, 0, -onePadding);
 	}
-
-	// draw orange bar
-	if (!NppDarkMode::isEnabled() && _bDrawOgLine && isSelected)
+	else if (isSelected) // draw orange bar
 	{
 		RECT barRect = rc;
-		barRect.top += rc.bottom - 4;
+		barRect.top = rc.bottom - _dpiManager.scale(4);
 
-		hBrush = ::CreateSolidBrush(RGB(250, 170, 60));
+		HBRUSH hBrush = ::CreateSolidBrush(RGB(250, 170, 60));
 		::FillRect(hDc, &barRect, hBrush);
-		::DeleteObject((HGDIOBJ)hBrush);
+		::DeleteObject(hBrush);
 	}
 
 	// draw icon if enabled
-	if (((tTbData*)tcItem.lParam)->uMask & DWS_ICONTAB)
+	if ((dwData->uMask & DWS_ICONTAB) == DWS_ICONTAB)
 	{
-		HIMAGELIST	hImageList	= (HIMAGELIST)::SendMessage(_hParent, DMM_GETIMAGELIST, 0, 0);
-		int iPosImage = static_cast<int32_t>(::SendMessage(_hParent, DMM_GETICONPOS, 0, reinterpret_cast<LPARAM>(reinterpret_cast<tTbData*>(tcItem.lParam)->hClient)));
+		const int wPadding = _dpiManager.scale(g_dockingContTabIconPadding);
+		const int iconSize = _dpiManager.scale(g_dockingContTabIconSize);
 
-		if ((hImageList != NULL) && (iPosImage >= 0))
+		const int iconDpiDynamicalX = rc.left + (isSelected ? wPadding : (rc.right - rc.left - iconSize + 1) / 2);
+		const int iconDpiDynamicalY = rc.top + (rc.bottom - rc.top - iconSize - onePadding) / 2;
+
+		::DrawIconEx(hDc, iconDpiDynamicalX, iconDpiDynamicalY, dwData->hIconTab, iconSize, iconSize, 0, nullptr, DI_NORMAL);
+
+		if (isSelected)
 		{
-			// Get height of image so we
-			IMAGEINFO	info		= {0};
-			RECT &		imageRect	= info.rcImage;
-			
-			ImageList_GetImageInfo(hImageList, iPosImage, &info);
-
-			int iconDpiDynamicalY = NppParameters::getInstance()._dpiManager.scaleY(7);
-			ImageList_Draw(hImageList, iPosImage, hDc, rc.left + 3, iconDpiDynamicalY, ILD_NORMAL);
-
-			if (isSelected)
-			{
-				rc.left += imageRect.right - imageRect.left + 5;
-			}
+			rc.left += iconSize + wPadding * 2;
 		}
 	}
 
 	if (isSelected)
 	{
+		if (NppDarkMode::isEnabled())
+		{
+			const int textOffset = 3 * onePadding / 2 - 1;
+			::OffsetRect(&rc, 0, -textOffset);
+		}
+
 		COLORREF _unselectedColor = RGB(0, 0, 0);
 		::SetTextColor(hDc, NppDarkMode::isEnabled() ? NppDarkMode::getTextColor() : _unselectedColor);
 
 		// draw text
-		rc.top -= ::GetSystemMetrics(SM_CYEDGE);
 		::SelectObject(hDc, _hFont);
 		::DrawText(hDc, text, length, &rc, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 	}
@@ -1049,7 +1056,7 @@ void DockingCont::drawTabItem(DRAWITEMSTRUCT *pDrawItemStruct)
 //----------------------------------------------
 //    Process function of dialog
 //
-INT_PTR CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam)
+intptr_t CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lParam)
 {
 	switch (Message) 
 	{
@@ -1068,18 +1075,18 @@ INT_PTR CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lP
 			_hCaption = ::GetDlgItem(_hSelf, IDC_BTN_CAPTION);
 
 			// intial subclassing of caption
-			::SetWindowLongPtr(_hCaption, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-			_hDefaultCaptionProc = reinterpret_cast<WNDPROC>(::SetWindowLongPtr(_hCaption, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(wndCaptionProc)));
+			::SetWindowSubclass(_hCaption, DockingCaptionSubclass, static_cast<UINT_PTR>(SubclassID::first), reinterpret_cast<DWORD_PTR>(this));
 
 			// intial subclassing of tab
-			::SetWindowLongPtr(_hContTab, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-			_hDefaultTabProc = reinterpret_cast<WNDPROC>(::SetWindowLongPtr(_hContTab, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(wndTabProc)));
+			::SetWindowSubclass(_hContTab, DockingTabSubclass, static_cast<UINT_PTR>(SubclassID::first), reinterpret_cast<DWORD_PTR>(this));
 
 			// set min tab width
-			int tabDpiDynamicalMinWidth = NppParameters::getInstance()._dpiManager.scaleY(24);
-			::SendMessage(_hContTab, TCM_SETMINTABWIDTH, 0, tabDpiDynamicalMinWidth);
+			const int tabDpiPadding = _dpiManager.scale(g_dockingContTabIconSize + g_dockingContTabIconPadding * 2);
+			::SendMessage(_hContTab, TCM_SETMINTABWIDTH, 0, tabDpiPadding);
+			TabCtrl_SetPadding(_hContTab, tabDpiPadding / 2, 0);
+			TabCtrl_SetItemSize(_hContTab, 2 * tabDpiPadding, tabDpiPadding);
 
-			break;
+			return TRUE;
 		}
 		case WM_NCCALCSIZE:
 		case WM_SIZE:
@@ -1087,16 +1094,47 @@ INT_PTR CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lP
 			onSize();
 			break;
 		}
+		case WM_GETMINMAXINFO:
+		{
+			if (_isFloating)
+			{
+				// ensure a reasonable minimal size of the floating panels
+				LPMINMAXINFO pMinMax = reinterpret_cast<LPMINMAXINFO>(lParam);
+				pMinMax->ptMinTrackSize.x = NppParameters::getInstance().getNppGUI()._dockingData._minFloatingPanelSize.cx;
+				pMinMax->ptMinTrackSize.y = NppParameters::getInstance().getNppGUI()._dockingData._minFloatingPanelSize.cy;
+				return 0;
+			}
+			break;
+		}
+
 		case WM_ERASEBKGND:
 		{
-			if (!NppDarkMode::isEnabled())
-			{
-				break;
-			}
-			RECT rc = { 0 };
+			HDC hDC = reinterpret_cast<HDC>(wParam);
+
+			RECT rc{};
 			getClientRect(rc);
-			FillRect((HDC)wParam, &rc, NppDarkMode::getBackgroundBrush());
+
+			RECT rcTab{};
+			getMappedChildRect(_hContTab, rcTab);
+
+			RECT rcClientTab{};
+			getMappedChildRect(IDC_CLIENT_TAB, rcClientTab);
+
+			RECT rcCap{};
+			getMappedChildRect(_hCaption, rcCap);
+
+			::ExcludeClipRect(hDC, rcTab.left, rcTab.top, rcTab.right, rcTab.bottom);
+			::ExcludeClipRect(hDC, rcClientTab.left, rcClientTab.top, rcClientTab.right, rcClientTab.bottom);
+			::ExcludeClipRect(hDC, rcCap.left, rcCap.top, rcCap.right, rcCap.bottom);
+
+			::FillRect(hDC, &rc, NppDarkMode::isEnabled() ? NppDarkMode::getDlgBackgroundBrush() : ::GetSysColorBrush(COLOR_3DFACE));
 			return TRUE;
+		}
+
+		case WM_CTLCOLORDLG:
+		case WM_CTLCOLORSTATIC:
+		{
+			return NppDarkMode::onCtlColorDlg(reinterpret_cast<HDC>(wParam));
 		}
 
 		case WM_DRAWITEM :
@@ -1113,16 +1151,16 @@ INT_PTR CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lP
 			}
 			else
 			{
-				drawCaptionItem((DRAWITEMSTRUCT *)lParam);
+				drawCaptionItem(reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
 				return TRUE;
 			}
 			break;
 		}
 		case WM_NCLBUTTONDBLCLK :
 		{
-			RECT	rcWnd		= {0};
-			RECT	rcClient	= {0};
-			POINT	pt			= {HIWORD(lParam), LOWORD(lParam)};
+			RECT rcWnd {};
+			RECT rcClient {};
+			POINT pt = {HIWORD(lParam), LOWORD(lParam)};
 
 			getWindowRect(rcWnd);
 			getClientRect(rcClient);
@@ -1150,7 +1188,52 @@ INT_PTR CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lP
 			}
 			return FALSE;
 		}
-		case WM_COMMAND : 
+
+		case WM_DPICHANGED:
+		{
+			_dpiManager.setDpiWP(wParam);
+			[[fallthrough]];
+		}
+		case WM_DPICHANGED_AFTERPARENT:
+		{
+			if (Message != WM_DPICHANGED)
+			{
+				_dpiManager.setDpi(_hParent);
+			}
+			_captionHeightDynamic = _dpiManager.scale(HIGH_CAPTION);
+			_captionGapDynamic = _dpiManager.scale(CAPTION_GAP);
+			_closeButtonPosLeftDynamic = _dpiManager.scale(CLOSEBTN_POS_LEFT);
+			_closeButtonPosTopDynamic = _dpiManager.scale(CLOSEBTN_POS_TOP);
+
+			_closeButtonWidth = _dpiManager.scale(g_dockingContCloseBtnSize);
+			_closeButtonHeight = _dpiManager.scale(g_dockingContCloseBtnSize);
+
+			const int tabDpiPadding = _dpiManager.scale(g_dockingContTabIconSize + g_dockingContTabIconPadding * 2);
+			::SendMessage(_hContTab, TCM_SETMINTABWIDTH, 0, tabDpiPadding);
+			TabCtrl_SetPadding(_hContTab, tabDpiPadding / 2, 0);
+			TabCtrl_SetItemSize(_hContTab, 2 * tabDpiPadding, tabDpiPadding);
+
+			destroyFonts();
+
+			LOGFONT lfTab{ _dpiManager.getDefaultGUIFontForDpi() };
+			_hFont = ::CreateFontIndirect(&lfTab);
+
+			LOGFONT lfCaption{ _dpiManager.getDefaultGUIFontForDpi(DPIManagerV2::FontType::smcaption) };
+			_hFontCaption = ::CreateFontIndirect(&lfCaption);
+
+			if (Message == WM_DPICHANGED)
+			{
+				_dpiManager.setPositionDpi(lParam, _hSelf);
+			}
+			else
+			{
+				onSize();
+			}
+
+			return TRUE;
+		}
+
+		case WM_COMMAND:
 		{
 			switch (LOWORD(wParam))
 			{   
@@ -1171,164 +1254,159 @@ INT_PTR CALLBACK DockingCont::run_dlgProc(UINT Message, WPARAM wParam, LPARAM lP
 
 void DockingCont::onSize()
 {
-	TCITEM tcItem = {0};
-	RECT rc = {0};
-	RECT rcTemp = {0};
-	UINT iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
-	UINT iTabOff = 0;
+	const size_t nbTab = static_cast<size_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 
+	if (!nbTab) return;
+
+	RECT rcTemp {};
+	RECT rc {};
 	getClientRect(rc);
 
-	if (iItemCnt >= 1)
+	// resize to docked window
+	const int tabDpiDynamicalHeight = _dpiManager.scale(g_dockingContTabIconSize + (g_dockingContTabIconPadding) * 2 + CAPTION_GAP);
+	if (_isFloating == false)
 	{
-		// resize to docked window
-		int tabDpiDynamicalHeight = NppParameters::getInstance()._dpiManager.scaleY(24);
-		if (_isFloating == false)
+		// draw caption
+		::SetWindowPos(_hCaption, nullptr, rc.left, rc.top, rc.right, _captionHeightDynamic, SWP_NOZORDER | SWP_NOACTIVATE);
+		rc.top += _captionHeightDynamic;
+		rc.bottom -= _captionHeightDynamic;
+
+		UINT iTabOff = 0;
+
+		if (nbTab >= 2)
 		{
-			// draw caption
-			if (_isTopCaption == TRUE)
-			{
-				::SetWindowPos(_hCaption, NULL, rc.left, rc.top, rc.right, _captionHeightDynamic, SWP_NOZORDER | SWP_NOACTIVATE);
-				rc.top += _captionHeightDynamic;
-				rc.bottom -= _captionHeightDynamic;
-			}
-			else
-			{
-				::SetWindowPos(_hCaption, NULL, rc.left, rc.top, _captionHeightDynamic, rc.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
-				rc.left += _captionHeightDynamic;
-				rc.right -= _captionHeightDynamic;
-			}
-
-			if (iItemCnt >= 2)
-			{
-				// resize tab and plugin control if tabs exceeds one
-				// resize tab
-				rcTemp = rc;
-				rcTemp.top = (rcTemp.bottom + rcTemp.top) - (tabDpiDynamicalHeight + _captionGapDynamic);
-				rcTemp.bottom	= tabDpiDynamicalHeight;
-				iTabOff			= tabDpiDynamicalHeight;
-
-				::SetWindowPos(_hContTab, NULL,
-								rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom, 
-								SWP_NOZORDER | SWP_SHOWWINDOW |  SWP_NOACTIVATE);
-			}
-
-			// resize client area for plugin
+			// resize tab and plugin control if tabs exceeds one
+			// resize tab
 			rcTemp = rc;
-			if (_isTopCaption == TRUE)
-			{
-				rcTemp.top += _captionGapDynamic;
-				rcTemp.bottom -= (iTabOff + _captionGapDynamic);
-			}
-			else
-			{
-				rcTemp.left += _captionGapDynamic;
-				rcTemp.right -= _captionGapDynamic;
-				rcTemp.bottom -= iTabOff;
-			}
+			rcTemp.top = (rcTemp.bottom + rcTemp.top) - (tabDpiDynamicalHeight + _captionGapDynamic);
+			rcTemp.bottom	= tabDpiDynamicalHeight;
+			iTabOff			= tabDpiDynamicalHeight;
 
-			// set position of client area
-			::SetWindowPos(::GetDlgItem(_hSelf, IDC_CLIENT_TAB), NULL,
-							rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom, 
-							SWP_NOZORDER | SWP_NOACTIVATE);
+			::SetWindowPos(_hContTab, NULL,
+							rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom,
+							SWP_NOZORDER | SWP_SHOWWINDOW |  SWP_NOACTIVATE);
+
+			if (_hTabUpdown != nullptr)
+			{
+				::InvalidateRect(_hTabUpdown, nullptr, TRUE);
+				::UpdateWindow(_hTabUpdown);
+			}
 		}
-		// resize to float window
-		else
+
+		// resize client area for plugin
+		rcTemp = rc;
+		rcTemp.top += _captionGapDynamic;
+		rcTemp.bottom -= (iTabOff + _captionGapDynamic);
+
+		// set position of client area
+		::SetWindowPos(::GetDlgItem(_hSelf, IDC_CLIENT_TAB), NULL,
+						rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom,
+						SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+	else // resize to float window
+	{
+		// update floating size
+		for (size_t iTb = 0, len = _dwDataVect.size(); iTb < len; ++iTb)
 		{
-			// update floating size
-			for (size_t iTb = 0, len = _vTbData.size(); iTb < len; ++iTb)
-			{
-				getWindowRect(_vTbData[iTb]->rcFloat);
-			}
+			getWindowRect(_dwDataVect[iTb]->rcFloat);
+		}
 
-			// draw caption
-			if (iItemCnt >= 2)
-			{
-				// resize tab if size of elements exceeds one
-				rcTemp = rc;
-				rcTemp.top = rcTemp.bottom - (tabDpiDynamicalHeight + _captionGapDynamic);
-				rcTemp.bottom = tabDpiDynamicalHeight;
-
-				::SetWindowPos(_hContTab, NULL,
-								rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom, 
-								SWP_NOZORDER | SWP_SHOWWINDOW);
-			}
-
-			// resize client area for plugin
+		// draw caption
+		if (nbTab >= 2)
+		{
+			// resize tab if size of elements exceeds one
 			rcTemp = rc;
-			rcTemp.bottom -= ((iItemCnt == 1)?0:tabDpiDynamicalHeight);
+			rcTemp.top = rcTemp.bottom - (tabDpiDynamicalHeight + _captionGapDynamic);
+			rcTemp.bottom = tabDpiDynamicalHeight;
 
-			::SetWindowPos(::GetDlgItem(_hSelf, IDC_CLIENT_TAB), NULL,
-							rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom, 
-							SWP_NOZORDER | SWP_NOACTIVATE);
+			::SetWindowPos(_hContTab, NULL,
+							rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom,
+							SWP_NOZORDER | SWP_SHOWWINDOW);
+
+			if (_hTabUpdown != nullptr)
+			{
+				::InvalidateRect(_hTabUpdown, nullptr, TRUE);
+				::UpdateWindow(_hTabUpdown);
+			}
 		}
-		
 
-		// get active item data
-		size_t iItemCnt2 = static_cast<size_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+		// resize client area for plugin
+		rcTemp = rc;
+		rcTemp.bottom -= ((nbTab == 1)?0:tabDpiDynamicalHeight);
 
-		// resize visible plugin windows
-		for (size_t iItem = 0; iItem < iItemCnt2; ++iItem)
+		::SetWindowPos(::GetDlgItem(_hSelf, IDC_CLIENT_TAB), NULL,
+						rcTemp.left, rcTemp.top, rcTemp.right, rcTemp.bottom,
+						SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+
+	// get active item data
+
+	TCITEM tcItem{};
+
+	// resize visible plugin windows
+	for (size_t iItem = 0; iItem < nbTab; ++iItem)
+	{
+		tcItem.mask	= TCIF_PARAM;
+		::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
+		DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+		if (dwData)
 		{
-			tcItem.mask		= TCIF_PARAM;
-			::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-			if (!tcItem.lParam)
-				continue;
-
-			::SetWindowPos(((tTbData*)tcItem.lParam)->hClient, NULL,
-							0, 0, rcTemp.right, rcTemp.bottom, 
+			::SetWindowPos(dwData->hClient, NULL,
+							0, 0, rcTemp.right, rcTemp.bottom,
 							SWP_NOZORDER);
 
 			// Notify switch in
-			NMHDR nmhdr;
-			nmhdr.code		= DMN_FLOATDROPPED;
-			nmhdr.hwndFrom	= _hSelf;
-			nmhdr.idFrom	= 0;
-			::SendMessage(((tTbData*)tcItem.lParam)->hClient, WM_NOTIFY, nmhdr.idFrom, reinterpret_cast<LPARAM>(&nmhdr));
-			
+			NMHDR nmhdr{};
+			nmhdr.code = DMN_FLOATDROPPED;
+			nmhdr.hwndFrom = _hSelf;
+			nmhdr.idFrom = 0;
+			::SendMessage(dwData->hClient, WM_NOTIFY, nmhdr.idFrom, reinterpret_cast<LPARAM>(&nmhdr));
 		}
 	}
 }
 
 void DockingCont::doClose(BOOL closeAll)
 {
-	int	iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
-
 	// Always close active tab first
 	int iItemCur = getActiveTb();
-	TCITEM	tcItem	= {0};
-	tcItem.mask	= TCIF_PARAM;
-	::SendMessage(_hContTab, TCM_GETITEM, iItemCur, reinterpret_cast<LPARAM>(&tcItem));
-	if (tcItem.lParam)
+	TCITEM item {};
+	item.mask = TCIF_PARAM;
+	::SendMessage(_hContTab, TCM_GETITEM, iItemCur, reinterpret_cast<LPARAM>(&item));
+	DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(item.lParam);
+
+	if (dwData)
 	{
 		// notify child windows
 		if (NotifyParent(DMM_CLOSE) == 0)
 		{
 			// delete tab
-			hideToolbar((tTbData*)tcItem.lParam);
+			hideDockedWidget(dwData);
 		}
 	}
 
 	// Close all other tabs if requested
 	if (closeAll)
 	{
-		iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+		int nbItem = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 		int iItemOff = 0;
-		for (int iItem = 0; iItem < iItemCnt; ++iItem)
+		for (int iItem = 0; iItem < nbItem; ++iItem)
 		{
-			TCITEM	tcItem	= {0};
+			TCITEM tcItem {};
 			// get item data
 			selectTab(iItemOff);
 			tcItem.mask	= TCIF_PARAM;
 			::SendMessage(_hContTab, TCM_GETITEM, iItemOff, reinterpret_cast<LPARAM>(&tcItem));
-			if (!tcItem.lParam)
+			DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+			if (!dwData)
 				continue;
 
 			// notify child windows
 			if (NotifyParent(DMM_CLOSE) == 0)
 			{
 				// delete tab
-				hideToolbar((tTbData*)tcItem.lParam);
+				hideDockedWidget(dwData);
 			}
 			else
 			{
@@ -1338,31 +1416,45 @@ void DockingCont::doClose(BOOL closeAll)
 	}
 
 	// Hide dialog window if all tabs closed
-	iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+	int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 	if (iItemCnt == 0)
 	{
 		// hide dialog first
-		this->doDialog(false);
+		doDialog(false);
 		::SendMessage(_hParent, WM_SIZE, 0, 0);
 	}
 }
 
-void DockingCont::showToolbar(tTbData* pTbData, BOOL state)
+void DockingCont::showDockedWidget(DockedWidgetData* pTbData, BOOL state)
 {
 	if (state == SW_SHOW)
 	{
-		viewToolbar(pTbData);
+		viewDockedWidget(pTbData);
 	}
 	else
 	{
-		hideToolbar(pTbData);
+		hideDockedWidget(pTbData);
 	}
 }
 
-int DockingCont::hideToolbar(tTbData *pTbData, BOOL hideClient)
+int DockingCont::hideDockedWidget(DockedWidgetData *pTbData, BOOL hideClient)
 {
 	int iItem = searchPosInTab(pTbData);
 	BOOL hadFocus = ::IsChild (pTbData->hClient, ::GetFocus());
+
+	const int nbItem = static_cast<int>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+	if (nbItem > 1 && iItem == nbItem - 1)
+	{
+		//prevent invisible tabs. If last visible tab is removed, other tabs are put in view but not redrawn
+		//Therefore, scroll one tab to the left if only one tab visible (same as in TabBar::deletItemAt())
+		RECT rcItem{};
+		::SendMessage(_hContTab, TCM_GETITEMRECT, iItem, reinterpret_cast<LPARAM>(&rcItem));
+		if (rcItem.left < 5) //if last visible tab, scroll left once
+		{
+			::SendMessage(_hContTab, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, iItem - 1), 0);
+			::SendMessage(_hContTab, WM_HSCROLL, MAKEWPARAM(SB_ENDSCROLL, iItem - 1), 0);
+		}
+	}
 
 	// delete item
 	if (TRUE == ::SendMessage(_hContTab, TCM_DELETEITEM, iItem, 0))
@@ -1389,7 +1481,7 @@ int DockingCont::hideToolbar(tTbData *pTbData, BOOL hideClient)
 		else 
 		{
 			// hide dialog
-			this->doDialog(false);
+			doDialog(false);
 
 			// send message to docking manager for resize
 			if (!_isFloating)
@@ -1412,27 +1504,29 @@ int DockingCont::hideToolbar(tTbData *pTbData, BOOL hideClient)
 	return iItem;
 }
 
-void DockingCont::viewToolbar(tTbData *pTbData)
+void DockingCont::viewDockedWidget(DockedWidgetData* pTbData)
 {
-	TCITEM tcItem = {0};
-	int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+	TCITEM tcItem {};
+	const auto iItemCnt = static_cast<int>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 
 	if (iItemCnt > 0)
 	{
-		UINT	iItem	= getActiveTb();
+		UINT iItem = getActiveTb();
 
-		tcItem.mask		= TCIF_PARAM;
+		tcItem.mask = TCIF_PARAM;
 		::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-		if (!tcItem.lParam)
+		DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+		
+		if (!dwData)
 			return;
 		
 		// hide active dialog
-		::ShowWindow(((tTbData*)tcItem.lParam)->hClient, SW_HIDE);
+		::ShowWindow(dwData->hClient, SW_HIDE);
 	}
 
 	// create new tab if it not exists
 	int iTabPos = searchPosInTab(pTbData);
-	tcItem.mask			= TCIF_PARAM;
+	tcItem.mask = TCIF_PARAM;
 	tcItem.lParam = reinterpret_cast<LPARAM>(pTbData);
 
 	if (iTabPos == -1)
@@ -1451,7 +1545,7 @@ void DockingCont::viewToolbar(tTbData *pTbData)
 	// show dialog and notify parent to update dialog view
 	if (isVisible() == false)
 	{
-		this->doDialog();
+		doDialog();
 		::SendMessage(_hParent, WM_SIZE, 0, 0);
 	}
 
@@ -1459,10 +1553,10 @@ void DockingCont::viewToolbar(tTbData *pTbData)
 	onSize();
 }
 
-int DockingCont::searchPosInTab(tTbData* pTbData)
+int DockingCont::searchPosInTab(DockedWidgetData* pTbData) const
 {
-	TCITEM tcItem = {0};
-	int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+	TCITEM tcItem {};
+	const auto iItemCnt = static_cast<int>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
 
 	tcItem.mask	= TCIF_PARAM;
 
@@ -1472,7 +1566,7 @@ int DockingCont::searchPosInTab(tTbData* pTbData)
 		if (!tcItem.lParam)
 			continue;
 
-		if (((tTbData*)tcItem.lParam)->hClient == pTbData->hClient)
+		if (reinterpret_cast<DockedWidgetData*>(tcItem.lParam)->hClient == pTbData->hClient)
 			return iItem;
 	}
 	return -1;
@@ -1480,98 +1574,103 @@ int DockingCont::searchPosInTab(tTbData* pTbData)
 
 void DockingCont::selectTab(int iTab)
 {
-	if (iTab != -1)
-	{
-		const TCHAR	*pszMaxTxt	= NULL;
-		TCITEM tcItem = {0};
-		SIZE size = {0};
-		int maxWidth = 0;
-		int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+	if (iTab == -1)
+		return;
 
-		// get data of new active dialog
-		tcItem.mask		= TCIF_PARAM;
-		::SendMessage(_hContTab, TCM_GETITEM, iTab, reinterpret_cast<LPARAM>(&tcItem));
-		// show active dialog
-		if (!tcItem.lParam)
+	const wchar_t	*pszMaxTxt	= NULL;
+	TCITEM tcItem {};
+	SIZE size = {};
+	int maxWidth = 0;
+	int iItemCnt = static_cast<int32_t>(::SendMessage(_hContTab, TCM_GETITEMCOUNT, 0, 0));
+
+	// get data of new active dialog
+	tcItem.mask		= TCIF_PARAM;
+	::SendMessage(_hContTab, TCM_GETITEM, iTab, reinterpret_cast<LPARAM>(&tcItem));
+	DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+	if (!dwData)
+		return;
+
+	// show active dialog
+	::ShowWindow(dwData->hClient, SW_SHOW);
+	::SetFocus(dwData->hClient);
+
+	// Notify switch in
+	NMHDR nmhdrIn{};
+	nmhdrIn.code		= DMN_SWITCHIN;
+	nmhdrIn.hwndFrom	= _hSelf;
+	nmhdrIn.idFrom	= 0;
+	::SendMessage(dwData->hClient, WM_NOTIFY, nmhdrIn.idFrom, reinterpret_cast<LPARAM>(&nmhdrIn));
+
+	if (static_cast<unsigned int>(iTab) != _prevItem)
+	{
+		// hide previous dialog
+		::SendMessage(_hContTab, TCM_GETITEM, _prevItem, reinterpret_cast<LPARAM>(&tcItem));
+		dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+		if (!dwData)
 			return;
 
-		::ShowWindow(((tTbData*)tcItem.lParam)->hClient, SW_SHOW);
-		::SetFocus(((tTbData*)tcItem.lParam)->hClient);
-
-		// Notify switch in
-		NMHDR nmhdr;
-		nmhdr.code		= DMN_SWITCHIN;
-		nmhdr.hwndFrom	= _hSelf;
-		nmhdr.idFrom	= 0;
-		::SendMessage(reinterpret_cast<tTbData*>(tcItem.lParam)->hClient, WM_NOTIFY, nmhdr.idFrom, reinterpret_cast<LPARAM>(&nmhdr));
-
-		if (static_cast<unsigned int>(iTab) != _prevItem)
-		{
-			// hide previous dialog
-			::SendMessage(_hContTab, TCM_GETITEM, _prevItem, reinterpret_cast<LPARAM>(&tcItem));
-
-			if (!tcItem.lParam)
-				return;
-			::ShowWindow(((tTbData*)tcItem.lParam)->hClient, SW_HIDE);
+		::ShowWindow(dwData->hClient, SW_HIDE);
 		
-			// Notify switch off
-			NMHDR nmhdr;
-			nmhdr.code		= DMN_SWITCHOFF;
-			nmhdr.hwndFrom	= _hSelf;
-			nmhdr.idFrom	= 0;
-			::SendMessage(((tTbData*)tcItem.lParam)->hClient, WM_NOTIFY, nmhdr.idFrom, reinterpret_cast<LPARAM>(&nmhdr));
-		}
+		// Notify switch off
+		NMHDR nmhdrOff{};
+		nmhdrOff.code		= DMN_SWITCHOFF;
+		nmhdrOff.hwndFrom	= _hSelf;
+		nmhdrOff.idFrom	= 0;
+		::SendMessage(dwData->hClient, WM_NOTIFY, nmhdrOff.idFrom, reinterpret_cast<LPARAM>(&nmhdrOff));
+	}
 
-		// resize tab item
+	// resize tab item
 
-		// get at first largest item ...
-		HDC		hDc	= ::GetDC(_hContTab);
-		SelectObject(hDc, _hFont);
+	// get at first largest item ...
+	HDC hDc = ::GetDC(_hContTab);
+	SelectObject(hDc, _hFont);
 
-		for (int iItem = 0; iItem < iItemCnt; ++iItem)
+	for (int iItem = 0; iItem < iItemCnt; ++iItem)
+	{
+		::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
+		dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+
+		if (dwData)
 		{
-			const TCHAR *pszTabTxt = NULL;
-
-			::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-			if (!tcItem.lParam)
-				continue;
-			pszTabTxt = reinterpret_cast<tTbData*>(tcItem.lParam)->pszName;
+			const wchar_t* pszTabTxt = dwData->pszName;
 
 			// get current font width
 			GetTextExtentPoint32(hDc, pszTabTxt, lstrlen(pszTabTxt), &size);
 
-			if (maxWidth < size.cx) 
+			if (maxWidth < size.cx)
 			{
-				maxWidth	= size.cx;
-				pszMaxTxt	= pszTabTxt;
+				maxWidth = size.cx;
+				pszMaxTxt = pszTabTxt;
 			}
 		}
-		::ReleaseDC(_hSelf, hDc);
-
-		tcItem.mask	= TCIF_TEXT;
-
-		for (int iItem = 0; iItem < iItemCnt; ++iItem)
-		{
-			generic_string szText;
-			if (iItem == iTab && pszMaxTxt)
-			{
-				// fake here an icon before text ...
-				szText = TEXT("    ");
-				szText += pszMaxTxt;
-			}
-			tcItem.pszText = (TCHAR *)szText.c_str();
-			::SendMessage(_hContTab, TCM_SETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
-		}
-
-		// selects the pressed tab and store previous tab
-		::SendMessage(_hContTab, TCM_SETCURSEL, iTab, 0);
-		_prevItem = iTab;
-
-		// update caption text
-		updateCaption();
-
-		onSize();
 	}
+	::ReleaseDC(_hSelf, hDc);
+
+	tcItem.mask	= TCIF_TEXT;
+
+	for (int iItem = 0; iItem < iItemCnt; ++iItem)
+	{
+		std::wstring szText;
+		if (iItem == iTab && pszMaxTxt)
+		{
+			// fake here an icon before text ...
+			szText = L"        ";
+			szText += pszMaxTxt;
+		}
+		tcItem.pszText = szText.data();
+		::SendMessage(_hContTab, TCM_SETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
+	}
+
+	// selects the pressed tab and store previous tab
+	::SendMessage(_hContTab, TCM_SETCURSEL, iTab, 0);
+	_prevItem = iTab;
+
+	// update caption text
+	updateCaption();
+
+	onSize();
 }
 
 bool DockingCont::updateCaption()
@@ -1579,8 +1678,8 @@ bool DockingCont::updateCaption()
 	if (!_hContTab)
 		return false;
 
-	TCITEM			tcItem	= {0};
-	int				iItem	= getActiveTb();
+	TCITEM tcItem {};
+	int iItem = getActiveTb();
 
 	if (iItem < 0)
 		return false;
@@ -1588,18 +1687,18 @@ bool DockingCont::updateCaption()
 	// get data of new active dialog
 	tcItem.mask		= TCIF_PARAM;
 	::SendMessage(_hContTab, TCM_GETITEM, iItem, reinterpret_cast<LPARAM>(&tcItem));
+	DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
 
-	if (!tcItem.lParam) return false;
+	if (!dwData) return false;
 
 	// update caption text
-	_pszCaption = ((tTbData*)tcItem.lParam)->pszName;
+	_pszCaption = dwData->pszName;
 
 	// test if additional information are available
-	if ((((tTbData*)tcItem.lParam)->uMask & DWS_ADDINFO) && 
-		(lstrlen(((tTbData*)tcItem.lParam)->pszAddInfo) != 0))
+	if ((dwData->uMask & DWS_ADDINFO) && (lstrlen(dwData->pszAddInfo) != 0))
 	{
-		_pszCaption += TEXT(" - ");
-		_pszCaption += ((tTbData*)tcItem.lParam)->pszAddInfo; 
+		_pszCaption += L" - ";
+		_pszCaption += dwData->pszAddInfo;
 	}
 
 	if (_isFloating == true)
@@ -1615,8 +1714,8 @@ bool DockingCont::updateCaption()
 
 void DockingCont::focusClient()
 {
-	TCITEM		tcItem	= {0};
-	int			iItem	= getActiveTb();	
+	TCITEM tcItem {};
+	int iItem = getActiveTb();
 
 	if (iItem != -1)
 	{
@@ -1628,11 +1727,11 @@ void DockingCont::focusClient()
 		if (!tcItem.lParam)
 			return;
 
-		tTbData *tbData = (tTbData *)tcItem.lParam;
-		if (tbData->pszAddInfo && lstrcmp(tbData->pszAddInfo, DM_NOFOCUSWHILECLICKINGCAPTION) == 0)
+		const DockedWidgetData* dwData = reinterpret_cast<DockedWidgetData*>(tcItem.lParam);
+		if (dwData->pszAddInfo && lstrcmp(dwData->pszAddInfo, DM_NOFOCUSWHILECLICKINGCAPTION) == 0)
 			return;
 		
-		::SetFocus(tbData->hClient);
+		::SetFocus(dwData->hClient);
 	}
 }
 
@@ -1640,4 +1739,3 @@ LPARAM DockingCont::NotifyParent(UINT message)
 {
 	return ::SendMessage(_hParent, message, 0, reinterpret_cast<LPARAM>(this));
 }
-

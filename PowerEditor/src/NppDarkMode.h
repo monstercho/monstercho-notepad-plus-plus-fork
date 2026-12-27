@@ -1,37 +1,59 @@
+// This file is part of Notepad++ project
+// Copyright (c) 2021 adzm / Adam D. Walling
+
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// at your option any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 #pragma once
 
-#include <Windows.h>
+#include <string>
+#include <windows.h>
 
-constexpr COLORREF HEXRGB(DWORD rrggbb) {
-	// from 0xRRGGBB like natural #RRGGBB
-	// to the little-endian 0xBBGGRR
-	return
-		((rrggbb & 0xFF0000) >> 16) |
-		((rrggbb & 0x00FF00) ) |
-		((rrggbb & 0x0000FF) << 16);
-}
+enum class FluentColor;
+struct TbIconInfo;
+struct AdvancedOptions;
 
 namespace NppDarkMode
 {
 	struct Colors
 	{
 		COLORREF background = 0;
-		COLORREF softerBackground = 0;
+		COLORREF softerBackground = 0; // ctrl background color
 		COLORREF hotBackground = 0;
-		COLORREF pureBackground = 0;
+		COLORREF pureBackground = 0;   // dlg background color
 		COLORREF errorBackground = 0;
 		COLORREF text = 0;
 		COLORREF darkerText = 0;
 		COLORREF disabledText = 0;
+		COLORREF linkText = 0;
 		COLORREF edge = 0;
+		COLORREF hotEdge = 0;
+		COLORREF disabledEdge = 0;
 	};
 
 	struct Options
 	{
 		bool enable = false;
-		bool enableMenubar = false;
+		bool enablePlugin = false;
 	};
-	
+
+	struct NppDarkModeParams
+	{
+		const wchar_t* _themeClassName = nullptr;
+		bool _subclass = false;
+		bool _theme = false;
+	};
+
 	enum class ToolTipsType
 	{
 		tooltip,
@@ -52,57 +74,107 @@ namespace NppDarkMode
 		customizedTone = 32
 	};
 
+	enum class TreeViewStyle
+	{
+		classic = 0,
+		light = 1,
+		dark = 2
+	};
+
+	constexpr UINT WM_SETBUTTONIDEALSIZE = (WM_USER + 4200);
+
 	void initDarkMode();				// pulls options from NppParameters
 	void refreshDarkMode(HWND hwnd, bool forceRefresh = false);	// attempts to apply new options from NppParameters, sends NPPM_INTERNAL_REFRESHDARKMODE to hwnd's top level parent
 
+	void initAdvancedOptions();
+
 	bool isEnabled();
-	bool isDarkMenuEnabled();
+	bool isEnabledForPlugins();
+	bool isExperimentalActive();
 	bool isExperimentalSupported();
 
+	bool isWindowsModeEnabled();
+	void setWindowsMode(bool enable);
+	std::wstring getThemeName();
+	void setThemeName(const std::wstring& newThemeName);
+	TbIconInfo getToolbarIconInfo(bool useDark);
+	TbIconInfo getToolbarIconInfo();
+	void setToolbarIconSet(int state2Set, bool useDark);
+	void setToolbarIconSet(int state2Set);
+	void setToolbarFluentColor(FluentColor color2Set, bool useDark);
+	void setToolbarFluentColor(FluentColor color2Set);
+	void setToolbarFluentMonochrome(bool setMonochrome, bool useDark);
+	void setToolbarFluentMonochrome(bool setMonochrome);
+	void setToolbarFluentCustomColor(COLORREF color, bool useDark);
+	void setToolbarFluentCustomColor(COLORREF color);
+	int getTabIconSet(bool useDark);
+	void setTabIconSet(bool useAltIcons, bool useDark);
+	bool useTabTheme();
+	void setAdvancedOptions();
+
+	bool isWindows10();
+	bool isWindows11();
+	DWORD getWindowsBuildNumber();
+
 	COLORREF invertLightness(COLORREF c);
-	COLORREF invertLightnessSofter(COLORREF c);
+	double calculatePerceivedLightness(COLORREF c);
 
 	void setDarkTone(ColorTone colorToneChoice);
 
+	COLORREF getAccentColor(bool useDark);
+	COLORREF getAccentColor();
+
 	COLORREF getBackgroundColor();
-	COLORREF getSofterBackgroundColor();
+	COLORREF getCtrlBackgroundColor();
 	COLORREF getHotBackgroundColor();
-	COLORREF getDarkerBackgroundColor();
+	COLORREF getDlgBackgroundColor();
 	COLORREF getErrorBackgroundColor();
 
 	COLORREF getTextColor();
 	COLORREF getDarkerTextColor();
 	COLORREF getDisabledTextColor();
+	COLORREF getLinkTextColor();
+
 	COLORREF getEdgeColor();
+	COLORREF getHotEdgeColor();
+	COLORREF getDisabledEdgeColor();
 
 	HBRUSH getBackgroundBrush();
-	HBRUSH getDarkerBackgroundBrush();
-	HBRUSH getSofterBackgroundBrush();
+	HBRUSH getDlgBackgroundBrush();
+	HBRUSH getCtrlBackgroundBrush();
 	HBRUSH getHotBackgroundBrush();
 	HBRUSH getErrorBackgroundBrush();
 
+	HBRUSH getEdgeBrush();
+	HBRUSH getHotEdgeBrush();
+	HBRUSH getDisabledEdgeBrush();
+
+	HBRUSH getDarkerTextBrush();
+
+	HPEN getDarkerTextPen();
 	HPEN getEdgePen();
+	HPEN getHotEdgePen();
+	HPEN getDisabledEdgePen();
 
 	void setBackgroundColor(COLORREF c);
-	void setSofterBackgroundColor(COLORREF c);
+	void setCtrlBackgroundColor(COLORREF c);
 	void setHotBackgroundColor(COLORREF c);
-	void setDarkerBackgroundColor(COLORREF c);
+	void setDlgBackgroundColor(COLORREF c);
 	void setErrorBackgroundColor(COLORREF c);
 	void setTextColor(COLORREF c);
 	void setDarkerTextColor(COLORREF c);
 	void setDisabledTextColor(COLORREF c);
+	void setLinkTextColor(COLORREF c);
 	void setEdgeColor(COLORREF c);
+	void setHotEdgeColor(COLORREF c);
+	void setDisabledEdgeColor(COLORREF c);
 
-	Colors getDarkModeDefaultColors();
+	Colors getDarkModeDefaultColors(ColorTone colorTone = ColorTone::blackTone);
 	void changeCustomTheme(const Colors& colors);
 
 	// handle events
-	void handleSettingChange(HWND hwnd, LPARAM lParam);
-
-	// processes messages related to UAH / custom menubar drawing.
-	// return true if handled, false to continue with normal processing in your wndproc
-	bool runUAHWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam, LRESULT* lr);
-	void drawUAHMenuNCBottomLine(HWND hWnd);
+	void handleSettingChange(HWND hwnd, LPARAM lParam, bool isFromBtn = false);
+	bool isDarkModeReg();
 
 	// from DarkMode.h
 	void initExperimentalDarkMode();
@@ -114,13 +186,32 @@ namespace NppDarkMode
 	// enhancements to DarkMode.h
 	void enableDarkScrollBarForWindowAndChildren(HWND hwnd);
 
+	void paintRoundRect(HDC hdc, const RECT rect, const HPEN hpen, const HBRUSH hBrush, int width = 0, int height = 0);
+	inline void paintRoundFrameRect(HDC hdc, const RECT rect, const HPEN hpen, int width = 0, int height = 0);
+
 	void subclassButtonControl(HWND hwnd);
 	void subclassGroupboxControl(HWND hwnd);
-	void subclassToolbarControl(HWND hwnd);
 	void subclassTabControl(HWND hwnd);
+	void subclassComboBoxControl(HWND hwnd);
+	void subclassListViewControl(HWND hwnd);
+	bool subclassTabUpDownControl(HWND hwnd);
+
+	void subclassAndThemeButton(HWND hwnd, NppDarkModeParams p);
+	void subclassAndThemeComboBox(HWND hwnd, NppDarkModeParams p);
+	void subclassAndThemeListBoxOrEditControl(HWND hwnd, NppDarkModeParams p, bool isListBox);
+	void subclassAndThemeListView(HWND hwnd, NppDarkModeParams p);
+	void themeTreeView(HWND hwnd, NppDarkModeParams p);
+	void themeToolbar(HWND hwnd, NppDarkModeParams p);
+	void themeRichEdit(HWND hwnd, NppDarkModeParams p);
 
 	void autoSubclassAndThemeChildControls(HWND hwndParent, bool subclass = true, bool theme = true);
 	void autoThemeChildControls(HWND hwndParent);
+
+	void autoSubclassAndThemePluginDockWindow(HWND hwnd);
+	ULONG autoSubclassAndThemePlugin(HWND hwnd, ULONG dmFlags);
+	void autoSubclassCtlColor(HWND hWnd);
+	void autoSubclassAndThemeWindowNotify(HWND hwnd);
+	void autoSubclassWindowMenuBar(HWND hWnd);
 
 	void setDarkTitleBar(HWND hwnd);
 	void setDarkExplorerTheme(HWND hwnd);
@@ -130,5 +221,23 @@ namespace NppDarkMode
 	void setDarkListView(HWND hwnd);
 
 	void disableVisualStyle(HWND hwnd, bool doDisable);
-	void setTreeViewStyle(HWND hwnd);
+	void calculateTreeViewStyle();
+	void updateTreeViewStylePrev();
+	TreeViewStyle getTreeViewStyle();
+	void setTreeViewStyle(HWND hWnd, bool force = false);
+	bool isThemeDark();
+	void setBorder(HWND hwnd, bool border = true);
+
+	void setDarkAutoCompletion();
+
+	LRESULT onCtlColor(HDC hdc);
+	LRESULT onCtlColorCtrl(HDC hdc);
+	LRESULT onCtlColorDlg(HDC hdc);
+	LRESULT onCtlColorError(HDC hdc);
+	LRESULT onCtlColorDlgStaticText(HDC hdc, bool isTextEnabled);
+	LRESULT onCtlColorDlgLinkText(HDC hdc, bool isTextEnabled = true);
+	LRESULT onCtlColorListbox(WPARAM wParam, LPARAM lParam);
+
+	int darkMessageBoxW(HWND hWnd, LPCWSTR lpText, LPCWSTR lpCaption, UINT uType);
+	BOOL darkChooseColorW(LPCHOOSECOLORW cc);
 }

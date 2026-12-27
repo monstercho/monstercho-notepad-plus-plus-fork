@@ -17,23 +17,59 @@
 
 #pragma once
 
-#include "Window.h"
-#include "Common.h"
+#include <windows.h>
 
 #include <commctrl.h>
 
+#include <string>
+#include <vector>
+
+#include "NppDarkMode.h"
+#include "Window.h"
+
 struct columnInfo {
 	size_t _width;
-	generic_string _label;
+	std::wstring _label;
 
-	columnInfo(const generic_string & label, size_t width) : _width(width), _label(label) {};
+	columnInfo(const std::wstring& label, size_t width) : _width(width), _label(label) {}
 };
 
-class ListView : public Window
+class ListViewBase : public Window
+{
+public:
+	ListViewBase() = default;
+	~ListViewBase() override = default;
+
+	virtual void init(HINSTANCE hInst, HWND hParent, UINT_PTR listViewID,
+		DWORD style = LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER,
+		DWORD exStyle = LVS_EX_FULLROWSELECT | LVS_EX_BORDERSELECT | LVS_EX_DOUBLEBUFFER);
+
+	void destroy() override;
+
+	void setDarkTheme() {
+		NppDarkMode::setDarkListView(_hSelf);
+		NppDarkMode::setDarkTooltips(_hSelf, NppDarkMode::ToolTipsType::listview);
+	}
+
+	static void subclassParentNotifyListViewCustomDraw(HWND hParent, UINT_PTR listViewID);
+
+protected:
+	using Window::init;
+
+private:
+	static LRESULT listViewNotifyCustomDraw(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) noexcept;
+	static LRESULT CALLBACK ListViewParentNotifyCustomDrawSubclass(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData) noexcept;
+};
+
+class ListView : public ListViewBase
 {
 public:
 	ListView() = default;
-	virtual ~ListView() = default;
+	~ListView() override = default;
+
+	void init(HINSTANCE hInst, HWND parent, UINT_PTR listViewID,
+		DWORD style = LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER,
+		DWORD exStyle = LVS_EX_FULLROWSELECT | LVS_EX_BORDERSELECT | LVS_EX_DOUBLEBUFFER) override;
 
 	enum SortDirection {
 		sortEncrease = 0,
@@ -42,37 +78,32 @@ public:
 	// addColumn() should be called before init()
 	void addColumn(const columnInfo & column2Add) {
 		_columnInfos.push_back(column2Add);
-	};
+	}
 
-	void setColumnText(size_t i, generic_string txt2Set) {
-		LVCOLUMN lvColumn;
+	void setColumnText(size_t i, std::wstring txt2Set) {
+		LVCOLUMN lvColumn{};
 		lvColumn.mask = LVCF_TEXT;
-		lvColumn.pszText = const_cast<TCHAR *>(txt2Set.c_str());
+		lvColumn.pszText = txt2Set.data();
 		ListView_SetColumn(_hSelf, i, &lvColumn);
 	}
 
-	// setStyleOption() should be called before init()
-	void setStyleOption(int32_t extraStyle) {
-		_extraStyle = extraStyle;
-	};
+	size_t findAlphabeticalOrderPos(const std::wstring& string2Cmp, SortDirection sortDir);
 
-	size_t findAlphabeticalOrderPos(const generic_string& string2search, SortDirection sortDir);
-
-	void addLine(const std::vector<generic_string> & values2Add, LPARAM lParam = 0, int pos2insert = -1);
+	void addLine(std::vector<std::wstring>& values2Add, LPARAM lParam = 0, int pos2insert = -1);
 	
 	size_t nbItem() const {
 		return ListView_GetItemCount(_hSelf);
-	};
+	}
 
 	long getSelectedIndex() const {
 		return ListView_GetSelectionMark(_hSelf);
-	};
+	}
 
 	void setSelection(int itemIndex) const {
 		ListView_SetItemState(_hSelf, itemIndex, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 		ListView_EnsureVisible(_hSelf, itemIndex, false);
 		ListView_SetSelectionMark(_hSelf, itemIndex);
-	};
+	}
 
 	LPARAM getLParamFromIndex(int itemIndex) const;
 
@@ -85,19 +116,6 @@ public:
 
 	std::vector<size_t> getCheckedIndexes() const;
 
-	virtual void init(HINSTANCE hInst, HWND hwnd);
-	virtual void destroy();
-
-
 protected:
-	WNDPROC _defaultProc = nullptr;
-	int32_t _extraStyle = 0;
 	std::vector<columnInfo> _columnInfos;
-
-	LRESULT runProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam);
-
-	static LRESULT CALLBACK staticProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam) {
-		return (((ListView *)(::GetWindowLongPtr(hwnd, GWLP_USERDATA)))->runProc(hwnd, Message, wParam, lParam));
-	};
 };
-

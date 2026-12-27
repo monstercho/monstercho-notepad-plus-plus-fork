@@ -7,11 +7,12 @@
 #   not optimal.
 #
 
-cmake_minimum_required(VERSION 3.4)
+cmake_minimum_required(VERSION 3.10)
 
 PROJECT(Notepad++)
 
 SET(projIncludDir	../../scintilla/include/
+					../../lexilla/include/
 					./
 					./WinControls/AboutDlg/
 					./WinControls/
@@ -27,7 +28,7 @@ SET(projIncludDir	../../scintilla/include/
 					./MISC/SysMsg/
 					./WinControls/StatusBar/
 					./WinControls/StaticDialog/RunDlg/
-					./tinyxml/
+					./pugixml/
 					./WinControls/ColourPicker/
 					./Win32Explr/
 					./MISC/RegExt/
@@ -44,7 +45,6 @@ SET(projIncludDir	../../scintilla/include/
 					./WinControls/ToolTip/
 					./MISC/Exception/
 					./MISC/Common/
-					./tinyxml/tinyXmlA/
 					./WinControls/AnsiCharPanel/
 					./WinControls/ClipboardHistory/
 					./WinControls/FindCharsInRange/
@@ -56,16 +56,25 @@ SET(projIncludDir	../../scintilla/include/
 					./WinControls/FileBrowser/
 					./WinControls/ReadDirectoryChanges/
 					./MISC/md5/
+					./MISC/sha1/
 					./MISC/sha2/
+					./MISC/sha512/
+					./MISC/hmac/
 					./WinControls/PluginsAdmin/
 					./json/)
 
 
 
 SET(src_files
+			./DarkMode/DarkMode.cpp
 			./MISC/Common/verifySignedfile.cpp
 			./MISC/md5/md5Dlgs.cpp
+			./MISC/sha1/calc_sha1.cpp
+			./MISC/sha1/sha1.cpp
 			./MISC/sha2/sha-256.cpp
+			./MISC/sha512/sha512.cpp
+			./NppDarkMode.cpp
+			./dpiManagerV2.cpp
 			./MISC/Process/Processus.cpp
 			./WinControls/AboutDlg/AboutDlg.cpp
 			./WinControls/AnsiCharPanel/ansiCharPanel.cpp
@@ -81,6 +90,8 @@ SET(src_files
 			./WinControls/ColourPicker/ColourPopup.cpp
 			./ScintillaComponent/columnEditor.cpp
 			./MISC/Common/Common.cpp
+			./MISC/Common/FileInterface.cpp
+			./MISC/Common/SortLocale.cpp
 			./WinControls/ContextMenu/ContextMenu.cpp
 			./WinControls/OpenSaveFileDialog/CustomFileDialog.cpp
 			./WinControls/PluginsAdmin/pluginsAdmin.cpp
@@ -94,6 +105,7 @@ SET(src_files
 			./ScintillaComponent/DocTabView.cpp
 			./WinControls/DocumentMap/documentMap.cpp
 			./WinControls/DocumentMap/documentSnapshot.cpp
+			./WinControls/DoubleBuffer/DoubleBuffer.cpp
 			./EncodingMapper.cpp
 			./WinControls/FindCharsInRange/FindCharsInRange.cpp
 			./ScintillaComponent/FindReplaceDlg.cpp
@@ -102,7 +114,6 @@ SET(src_files
 			./WinControls/FunctionList/functionParser.cpp
 			./ScintillaComponent/GoToLineDlg.cpp
 			./WinControls/DockingWnd/Gripper.cpp
-			./MISC/PluginsManager/IDAllocator.cpp
 			./WinControls/ImageListSet/ImageListSet.cpp
 			./uchardet/JpCntx.cpp
 			./uchardet/LangBulgarianModel.cpp
@@ -140,7 +151,7 @@ SET(src_files
 			./uchardet/nsUniversalDetector.cpp
 			./uchardet/nsUTF8Prober.cpp
 			./Parameters.cpp
-			./Misc/PluginsManager/PluginsManager.cpp
+			./MISC/PluginsManager/PluginsManager.cpp
 			./WinControls/Preference/preferenceDlg.cpp
 			./ScintillaComponent/Printer.cpp
 			./WinControls/ProjectPanel/ProjectPanel.cpp
@@ -161,14 +172,7 @@ SET(src_files
 			./WinControls/TabBar/TabBar.cpp
 			./WinControls/TaskList/TaskList.cpp
 			./WinControls/TaskList/TaskListDlg.cpp
-			./TinyXml/tinystr.cpp
-			./TinyXml/tinyXmlA/tinystrA.cpp
-			./TinyXml/tinyxml.cpp
-			./TinyXml/tinyXmlA/tinyxmlA.cpp
-			./TinyXml/tinyxmlerror.cpp
-			./TinyXml/tinyXmlA/tinyxmlerrorA.cpp
-			./TinyXml/tinyxmlparser.cpp
-			./TinyXml/tinyXmlA/tinyxmlparserA.cpp
+			./pugixml/pugixml.cpp
 			./WinControls/ToolBar/ToolBar.cpp
 			./WinControls/ToolTip/ToolTip.cpp
 			./WinControls/TrayIcon/trayIconControler.cpp
@@ -185,13 +189,16 @@ SET(src_files
 			./WinControls/WindowsDlg/WinRect.cpp
 			./WinControls/ColourPicker/WordStyleDlg.cpp
 			./ScintillaComponent/xmlMatchedTagsHighlighter.cpp
-			./dpiAware.manifest
 			./notepad++.exe.manifest
 )
 
 SET(include_files
+			./MISC/Common/NppConstants.h
 			./clipboardFormats.h
-			./dpiManager.h
+			./DarkMode/DarkMode.h
+			./DarkMode/IatHook.h
+			./DarkMode/UAHMenuBar.h
+			./dpiManagerV2.h
 			./keys.h
 			./localizationString.h
 			./MISC/Common/Sorters.h
@@ -199,10 +206,15 @@ SET(include_files
 			./MISC/md5/md5.h
 			./MISC/md5/md5Dlgs.h
 			./MISC/md5/md5Dlgs_rc.h
+			./MISC/sha1/calc_sha1.h
+			./MISC/sha1/sha1.h
 			./MISC/sha2/sha-256.h
+			./MISC/sha512/sha512.h
+			./MISC/hmac/hmac.h
+			./NppDarkMode.h
+			./NppXml.h
 			./ScintillaComponent/columnEditor_rc.h
 			./ScintillaComponent/FindReplaceDlg_rc.h
-			./ScintillaComponent/ScintillaRef.h
 			./Utf8.h
 			./WinControls/AboutDlg/AboutDlg.h
 			./WinControls/AnsiCharPanel/ansiCharPanel.h
@@ -226,6 +238,7 @@ SET(include_files
 			./WinControls/ColourPicker/ColourPopup.h
 			./ScintillaComponent/columnEditor.h
 			./MISC/Common/Common.h
+			./MISC/Common/FileInterface.h
 			./WinControls/ContextMenu/ContextMenu.h
 			./WinControls/OpenSaveFileDialog/CustomFileDialog.h
 			./WinControls/PluginsAdmin/pluginsAdmin.h
@@ -244,6 +257,7 @@ SET(include_files
 			./ScintillaComponent/DocTabView.h
 			./WinControls/DocumentMap/documentMap.h
 			./WinControls/DocumentMap/documentSnapshot.h
+			./WinControls/DoubleBuffer/DoubleBuffer.h
 			./EncodingMapper.h
 			./MISC/FileNameStringSplitter.h
 			./WinControls/FindCharsInRange/FindCharsInRange.h
@@ -314,17 +328,14 @@ SET(include_files
 			./WinControls/TaskList/TaskList.h
 			./WinControls/TaskList/TaskListDlg.h
 			./WinControls/TaskList/TaskListDlg_rc.h
-			./TinyXml/tinystr.h
-			./TinyXml/tinyXmlA/tinystrA.h
-			./TinyXml/tinyxml.h
-			./TinyXml/tinyXmlA/tinyxmlA.h
+			./pugixml/pugiconfig.hpp
+			./pugixml/pugixml.hpp
 			./WinControls/ToolBar/ToolBar.h
 			./WinControls/ToolTip/ToolTip.h
 			./WinControls/TrayIcon/trayIconControler.h
 			./uchardet/uchardet.h
 			./WinControls/AboutDlg/URLCtrl.h
 			./ScintillaComponent/UserDefineDialog.h
-			./ScintillaComponent/UserDefineLangReference.h
 			./ScintillaComponent/UserDefineResource.h
 			./Utf8_16.h
 			./WinControls/VerticalFileSwitcher/VerticalFileSwitcher.h
@@ -372,17 +383,18 @@ SET(rcFiles
 
 IF (WIN32)
 	SET(option WIN32)
-	SET(win32_LIBRARIES comctl32 shlwapi dbghelp version crypt32 wintrust sensapi wininet imm32 msimg32)
+	SET(win32_LIBRARIES comctl32 shlwapi dbghelp version crypt32 wintrust sensapi wininet imm32 msimg32 uxtheme dwmapi)
+	set(CMAKE_CXX_STANDARD 20)
 if ( MSVC )
 	#do not use for mingw builds
 	SET(CMAKE_CXX_FLAGS "/EHa /MP /W4")
-	SET(defs -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0600 -D_USE_64BIT_TIME_T -DTIXML_USE_STL -DTIXMLA_USE_STL -D_CRT_NONSTDC_NO_DEPRECATE -D_CRT_SECURE_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS )
+	SET(defs -DUNICODE -D_UNICODE -D_WIN32_WINNT=_WIN32_WINNT_WIN7 -DNTDDI_VERSION=NTDDI_WIN7 -D_USE_64BIT_TIME_T -DNOMINMAX -DOEMRESOURCE -D_CRT_NONSTDC_NO_DEPRECATE -D_CRT_SECURE_NO_WARNINGS -D_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING )
 	set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /MT")
 	set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /MTd")
 else ( MSVC )
 	# For possible MinGW compilation
-	SET(CMAKE_CXX_FLAGS "-include../gcc/include/various.h -std=c++17 -fpermissive -municode")
-	SET(defs -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0600 -D_USE_64BIT_TIME_T -DTIXML_USE_STL -DTIXMLA_USE_STL )
+	SET(CMAKE_CXX_FLAGS "-include../gcc/gcc-fixes.h -std=c++20 -fpermissive -municode")
+	SET(defs -DUNICODE -D_UNICODE -D_WIN32_WINNT=_WIN32_WINNT_WIN7 -DNTDDI_VERSION=NTDDI_WIN7 -D_USE_64BIT_TIME_T -DNOMINMAX -DOEMRESOURCE)
 endif ( MSVC )
 ENDIF (WIN32)
 
@@ -390,14 +402,29 @@ ADD_DEFINITIONS(${defs})
 
 INCLUDE_DIRECTORIES(${projIncludDir})
 
-find_library(SCILEXER_STATIC_LIBRARY
-	NAMES libscilexer
+find_library(SCINTILLA_STATIC_LIBRARY
+	NAMES libscintilla
 	HINTS "../../scintilla/bin"
 	REQUIRED
 )
 
+find_library(LEXILLA_STATIC_LIBRARY
+	NAMES liblexilla
+	HINTS "../../lexilla/bin"
+	REQUIRED
+)
+
+execute_process(
+    COMMAND cmd /C "cd ${CMAKE_SOURCE_DIR} && NppLibsVersionH-generator.bat"
+    RESULT_VARIABLE pre-build-result
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+if(NOT pre-build-result EQUAL 0)
+    message(FATAL_ERROR "Pre-build event failed with exit code: ${pre-build-result}")
+endif()
+
 ADD_EXECUTABLE(notepad++ ${option} ${src_files} ${include_files} ${rcFiles})
 
 
-TARGET_LINK_LIBRARIES (notepad++ ${win32_LIBRARIES} ${SCILEXER_STATIC_LIBRARY})
+TARGET_LINK_LIBRARIES (notepad++ ${SCINTILLA_STATIC_LIBRARY} ${LEXILLA_STATIC_LIBRARY} ${win32_LIBRARIES})
 
